@@ -908,13 +908,11 @@ bool CFileManager::LoadCommon()
         Warning(Data, "file load: required file missing/failed (line 14)");
         return false;
     }
-    if (!m_MultiMap.Load(UOFilePath("Multimap.rle")))
+    if (!m_MultiMap.Load(UOFilePath("MultiMap.rle")) &&
+        !m_MultiMap.Load(UOFilePath("Multimap.rle")) &&
+        !m_MultiMap.Load(UOFilePath("multimap.rle")))
     {
-        if (!m_MultiMap.Load(UOFilePath("multimap.rle")))
-        {
-            Warning(Data, "file load: required file missing/failed (line 21)");
-            return false;
-        }
+        Warning(Data, "MultiMap.rle not found, world map gump disabled");
     }
     if (!m_TextureIdx.Load(UOFilePath("texidx.mul")))
     {
@@ -1559,65 +1557,67 @@ void CFileManager::ProcessAnimSequeceData() // "AnimationSequence.uop"
         //const auto hash = kvp.first;
         const auto block = kvp.second;
         auto data = m_AnimationSequence.GetData(block);
-        SetData(reinterpret_cast<uint8_t *>(&data[0]), data.size());
-        const auto entry = (UopAnimationSequence *)Ptr;
-        Move(sizeof(UopAnimationSequence));
-        assert(entry->Unk1 == 0 && entry->Unk2 == 0);
-        assert(entry->Unk3 == 0 && entry->Unk4 == 0);
-        assert(entry->Unk5 == 0 && entry->Unk6 == 0);
+        if (data.size() < sizeof(UopAnimationSequence))
+        {
+            continue;
+        }
+        SetData(data.data(), data.size());
+        const auto graphic = ReadUInt16LE();
+        Move(sizeof(UopAnimationSequence) - sizeof(uint16_t) - sizeof(uint32_t));
+        const auto replacements = ReadUInt32LE();
+        if (replacements > size_t(End - Ptr) / sizeof(UopAnimationSequenceReplacement))
+        {
+            continue;
+        }
 
         // FIXME
         // amount of replaced indices, values seen in files so far: 29, 31, 32, 48, 68
         // human and gargoyle are complicated, skip for now
         // offset 52
-        if (entry->Replaces == 0x30 /*48*/ || entry->Replaces == 0x44 /*68*/)
+        if (replacements == 0x30 /*48*/ || replacements == 0x44 /*68*/)
         {
             // 0x30 0xc070396e5a7ec7f4 0x029A (666) // GENDER_MALE RT_GARGOYLE
             // 0x30 0xc6c811fa536c8b62 0x04E5 (1253) // ?
             // 0x44 0x6c1031f63255845a 0x0190 (400) // GENDER_MALE RT_HUMAN
             continue;
         }
-        if (entry->Graphic >= MAX_ANIMATIONS_DATA_INDEX_COUNT)
+        if (graphic >= MAX_ANIMATIONS_DATA_INDEX_COUNT)
         {
-            // an out-of-range graphics id would address past the animation
-            // table: skip the whole replacement list instead
-            for (uint32_t replaceIdx = 0; replaceIdx < entry->Replaces; ++replaceIdx)
-            {
-                Move(sizeof(UopAnimationSequenceReplacement));
-            }
             continue;
         }
-        auto anim = &g_Index.m_Anim[entry->Graphic];
+        auto anim = &g_Index.m_Anim[graphic];
         const bool canPatch = (anim->Flags & AF_USE_UOP_ANIMATION) != 0;
-        for (uint32_t replaceIdx = 0; replaceIdx < entry->Replaces; ++replaceIdx)
+        for (uint32_t replaceIdx = 0; replaceIdx < replacements; ++replaceIdx)
         {
-            const auto seq = (UopAnimationSequenceReplacement *)Ptr;
-            const bool groupValid = seq->Group < MAX_ANIMATION_GROUPS_COUNT;
-            const bool newGroupValid = seq->NewGroup < MAX_ANIMATION_GROUPS_COUNT;
-            if (seq->FrameCount == 0)
+            const auto groupId = ReadUInt32LE();
+            const auto frameCount = ReadUInt32LE();
+            const auto newGroup = ReadUInt32LE();
+            Move(sizeof(UopAnimationSequenceReplacement) - 3 * sizeof(uint32_t));
+            const bool groupValid = groupId < MAX_ANIMATION_GROUPS_COUNT;
+            const bool newGroupValid = newGroup < MAX_ANIMATION_GROUPS_COUNT;
+            if (frameCount == 0)
             {
                 // the source frames can only be copied from a valid peer
                 // group: a self-replacement or an out-of-range id means the
                 // entry carries no usable source
-                if (canPatch && groupValid && newGroupValid && seq->NewGroup != seq->Group)
+                if (canPatch && groupValid && newGroupValid && newGroup != groupId)
                 {
-                    anim->Groups[seq->Group] = anim->Groups[seq->NewGroup];
+                    anim->Groups[groupId] = anim->Groups[newGroup];
                     // update replaced file blocks with replacement entries
-                    auto file = uo_animation_group_get(GroupId(entry->Graphic, seq->NewGroup));
-                    g_Index.m_AnimationGroupFile.emplace(GroupId(entry->Graphic, seq->Group), file);
+                    auto file = uo_animation_group_get(GroupId(graphic, newGroup));
+                    g_Index.m_AnimationGroupFile.emplace(GroupId(graphic, groupId), file);
                 }
             }
             else if (groupValid)
             {
-                auto &group = anim->Groups[seq->Group];
+                auto &group = anim->Groups[groupId];
                 for (int k = 0; k < MAX_MOBILE_DIRECTIONS; ++k)
                 {
-                    group.Direction[k].FrameCount = seq->FrameCount;
+                    group.Direction[k].FrameCount = frameCount;
                 }
             }
-            Move(sizeof(UopAnimationSequenceReplacement));
         }
-        switch (entry->Graphic)
+        switch (graphic)
         {
             case 0x042D:
             case 0x04E6: // Tiger
@@ -1790,14 +1790,18 @@ bool CFileManager::UopLoadFile(CUopMappedFile &file, const char *uopFilename, bo
     file.m_MapByOffset.clear();
     file.m_NameHashes.clear();
     file.m_FileOffsets.clear();
-#if defined(XUO_EMSC)
+#if defined(XUO_EMSC) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
     file.m_OwnedEntries.clear();
 #endif
 
     const char *filename = fs_path_ascii(path);
     DEBUG(Data, "loading UOP: %s", filename);
-#if defined(XUO_EMSC)
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    if (true)
+#elif defined(XUO_EMSC)
     if (file.FileBacked)
+#endif
+#if defined(XUO_EMSC) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
     {
         // web: the pack is file-backed (nothing is mapped) - parse the table
         // through the windowed reader into an owned, stable copy; the asset
@@ -1808,6 +1812,10 @@ bool CFileManager::UopLoadFile(CUopMappedFile &file, const char *uopFilename, bo
         file.m_FileOffsets.clear();
         file.m_OwnedEntries.clear();
 
+        if (file.Size < sizeof(UopHeader))
+        {
+            return false;
+        }
         UopHeader &header = file.m_OwnedHeader;
         file.Seek(0);
         header.Magic = file.ReadUInt32LE();
@@ -3237,7 +3245,7 @@ CFileManager::UopReadAnimationFrames(const AnimationState &anim, LoadPixelData16
         }
 
         Ptr = frameData.DataStart + frameData.PixelDataOffset;
-        auto palette = (uint16_t *)Ptr;
+        auto palette = (const le_u16 *)Ptr;
         Move(PALETTE_SIZE);
 
         auto &frame = animation->Frames[i];
@@ -3270,7 +3278,7 @@ void CFileManager::MulReadAnimationFrameInfo(
 
     if (frameIndex < frameCount)
     {
-        uint32_t *frameOffset = (uint32_t *)Ptr;
+        const le_u32 *frameOffset = (const le_u32 *)Ptr;
         Ptr = dataStart + frameOffset[frameIndex];
         // corrupt index hardening: validate before dereferencing (a garbage
         // offset used to read outside the mapped data)
@@ -3299,7 +3307,7 @@ CFileManager::MulReadAnimationFrames(const AnimationState &anim, LoadPixelData16
     }
     SetData(ptr, direction.Size);
 
-    uint16_t *palette = (uint16_t *)Start;
+    const le_u16 *palette = (const le_u16 *)Start;
     Move(PALETTE_SIZE);
 
     uint8_t *dataStart = Ptr;
@@ -3313,7 +3321,7 @@ CFileManager::MulReadAnimationFrames(const AnimationState &anim, LoadPixelData16
         frameCount = uint32_t(maxFrameCount);
     }
     frameCount = std::min<uint32_t>(frameCount, 0xFF);
-    uint32_t *frameOffset = (uint32_t *)Ptr;
+    const le_u32 *frameOffset = (const le_u32 *)Ptr;
     Ptr += frameCount * sizeof(uint32_t);
     //uint16_t color = g_Index.m_Anim[graphic].Color;
 
@@ -3339,7 +3347,7 @@ CFileManager::MulReadAnimationFrames(const AnimationState &anim, LoadPixelData16
 }
 
 void CFileManager::LoadAnimationFrame(
-    AnimationFrame &frame, uint16_t *palette, LoadPixelData16Cb pLoadFunc)
+    AnimationFrame &frame, const le_u16 *palette, LoadPixelData16Cb pLoadFunc)
 {
     // central bounds guard: callers hand out pointers computed from data that
     // can be garbage on the web streaming paths (an unlanded index block
@@ -3799,7 +3807,7 @@ static void load_animations(CFileManager *mgr)
 static void load_verdata(CFileManager *mgr)
 {
     DBG_ANIM("load_verdata");
-    auto verdata = (uint32_t *)g_FileManager.m_VerdataMul.Start;
+    auto verdata = (const le_u32 *)g_FileManager.m_VerdataMul.Start;
     if (verdata == nullptr)
         return;
 

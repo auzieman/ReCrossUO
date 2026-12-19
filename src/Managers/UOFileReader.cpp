@@ -245,7 +245,7 @@ CSprite *UOFileReader::ReadTexture(CIndexObject &io)
     }
 
     std::vector<uint16_t> pixels(w * h);
-    uint16_t *P = (uint16_t *)io.Address;
+    const le_u16 *P = (const le_u16 *)io.Address;
 #if defined(XUO_EMSC)
     std::shared_ptr<std::vector<uint8_t>> texBlock;
     if (vfs_stream_texmaps_windowed())
@@ -259,7 +259,7 @@ CSprite *UOFileReader::ReadTexture(CIndexObject &io)
         {
             return nullptr;
         }
-        P = (uint16_t *)window;
+        P = (const le_u16 *)window;
     }
     else if (g_FileManager.m_TextureMul.FileBacked && g_FileManager.m_TextureMul.Loaded())
     {
@@ -268,7 +268,7 @@ CSprite *UOFileReader::ReadTexture(CIndexObject &io)
         texBlock = std::make_shared<std::vector<uint8_t>>(io.DataSize, 0);
         g_FileManager.m_TextureMul.Seek(io.Address);
         g_FileManager.m_TextureMul.ReadDataLE(texBlock->data(), io.DataSize);
-        P = (uint16_t *)texBlock->data();
+        P = (const le_u16 *)texBlock->data();
     }
     else
     {

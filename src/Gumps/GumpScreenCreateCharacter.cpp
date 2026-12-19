@@ -185,7 +185,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
 
         int colorIndex = (color + ((color + (color << 2)) << 1)) << 3;
         colorIndex += (colorIndex / colorOffsetDivider) << 2;
-        color = *(uint16_t *)(huesData + colorIndex);
+        color = *(le_u16 *)(huesData + colorIndex);
 
         uint32_t clr = uo_color16_to_32(color);
 
@@ -218,7 +218,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
 
         colorIndex = (color + ((color + (color << 2)) << 1)) << 3;
         colorIndex += (colorIndex / colorOffsetDivider) << 2;
-        color = *(uint16_t *)(huesData + colorIndex);
+        color = *(le_u16 *)(huesData + colorIndex);
 
         clr = uo_color16_to_32(color);
 
@@ -252,7 +252,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
 
             colorIndex = (color + ((color + (color << 2)) << 1)) << 3;
             colorIndex += (colorIndex / colorOffsetDivider) << 2;
-            color = *(uint16_t *)(huesData + colorIndex);
+            color = *(le_u16 *)(huesData + colorIndex);
 
             clr = uo_color16_to_32(color);
 
@@ -278,7 +278,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
 
         colorIndex = (color + ((color + (color << 2)) << 1)) << 3;
         colorIndex += (colorIndex / colorOffsetDivider) << 2;
-        color = *(uint16_t *)(huesData + colorIndex);
+        color = *(le_u16 *)(huesData + colorIndex);
 
         clr = uo_color16_to_32(color);
 
@@ -304,7 +304,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
 
             colorIndex = (color + ((color + (color << 2)) << 1)) << 3;
             colorIndex += (colorIndex / colorOffsetDivider) << 2;
-            color = *(uint16_t *)(huesData + colorIndex);
+            color = *(le_u16 *)(huesData + colorIndex);
 
             clr = uo_color16_to_32(color);
 
@@ -342,7 +342,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
 
                     int colorIndex = (startColor + ((startColor + (startColor << 2)) << 1)) << 3;
                     colorIndex += (colorIndex / colorOffsetDivider) << 2;
-                    uint16_t color = *(uint16_t *)(huesData + colorIndex);
+                    uint16_t color = *(le_u16 *)(huesData + colorIndex);
 
                     uint32_t clr = uo_color16_to_32(color);
 
@@ -371,7 +371,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
                 {
                     int colorIndex = (startColor + ((startColor + (startColor << 2)) << 1)) << 3;
                     colorIndex += (colorIndex / colorOffsetDivider) << 2;
-                    uint16_t color = *(uint16_t *)(huesData + colorIndex);
+                    uint16_t color = *(le_u16 *)(huesData + colorIndex);
 
                     uint32_t clr = uo_color16_to_32(color);
 
@@ -417,7 +417,7 @@ void CGumpScreenCreateCharacter::UpdateContentModern()
 
                     int colorIndex = (startColor + ((startColor + (startColor << 2)) << 1)) << 3;
                     colorIndex += (colorIndex / colorOffsetDivider) << 2;
-                    uint16_t color = *(uint16_t *)(huesData + colorIndex);
+                    uint16_t color = *(le_u16 *)(huesData + colorIndex);
 
                     uint32_t clr = uo_color16_to_32(color);
 

@@ -63,7 +63,7 @@ void CGumpSelectColor::UpdateContent()
             int colorIndex = (startColor + ((startColor + (startColor << 2)) << 1)) << 3;
 
             colorIndex += (colorIndex / colorOffsetDivider) << 2;
-            uint16_t color = *(uint16_t *)(huesData + colorIndex);
+            uint16_t color = *(le_u16 *)(huesData + colorIndex);
 
             uint32_t clr = uo_color16_to_32(color);
 

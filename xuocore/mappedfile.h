@@ -32,84 +32,84 @@ struct CDataWriter
 
     void WriteUInt8(uint8_t val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(uint8_t), offset);
+        WriteNumber(val, offset, true);
     }
 
     void WriteUInt16BE(uint16_t val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(uint16_t), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteUInt16LE(uint16_t val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(uint16_t), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteUInt32BE(int val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(uint32_t), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteUInt32LE(int val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(uint32_t), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteUInt64BE(uint64_t val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(uint64_t), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteUInt64LE(uint64_t val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(uint64_t), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteInt8(int8_t val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(int8_t), offset);
+        WriteNumber(val, offset, true);
     }
 
     void WriteInt16BE(int16_t val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(int16_t), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteInt16LE(int16_t val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(int16_t), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteInt32BE(int32_t val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(int32_t), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteInt32LE(int32_t val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(int32_t), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteInt64BE(int64_t val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(int64_t), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteInt64LE(int64_t val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(int64_t), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteFloatBE(float val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(float), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteFloatLE(float val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(float), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteDoubleBE(double val, const intptr_t &offset = 0)
     {
-        WriteDataBE((uint8_t *)&val, sizeof(double), offset);
+        WriteNumber(val, offset, true);
     }
     void WriteDoubleLE(double val, const intptr_t &offset = 0)
     {
-        WriteDataLE((uint8_t *)&val, sizeof(double), offset);
+        WriteNumber(val, offset, false);
     }
 
     void WriteString(
@@ -126,6 +126,26 @@ struct CDataWriter
 
 protected:
     std::vector<uint8_t> m_Data;
+
+private:
+    template <typename T>
+    void WriteNumber(T value, intptr_t offset, bool bigEndian)
+    {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        constexpr bool hostIsBigEndian = true;
+#else
+        constexpr bool hostIsBigEndian = false;
+#endif
+        const auto bytes = reinterpret_cast<const uint8_t *>(&value);
+        if (bigEndian == hostIsBigEndian)
+        {
+            WriteDataLE(bytes, sizeof(T), offset);
+        }
+        else
+        {
+            WriteDataBE(bytes, sizeof(T), offset);
+        }
+    }
 };
 
 struct CDataReader
@@ -322,118 +342,118 @@ struct CDataReader
     uint8_t ReadUInt8(const intptr_t &offset = 0)
     {
         uint8_t val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(uint8_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
 
     uint16_t ReadUInt16BE(const intptr_t &offset = 0)
     {
         uint16_t val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(uint16_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     uint16_t ReadUInt16LE(const intptr_t &offset = 0)
     {
         uint16_t val = 0;
-        ReadDataLE((uint8_t *)&val, sizeof(uint16_t), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
     uint32_t ReadUInt32BE(const intptr_t &offset = 0)
     {
         uint32_t val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(uint32_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     uint32_t ReadUInt32LE(const intptr_t &offset = 0)
     {
         uint32_t val = 0;
-        ReadDataLE((uint8_t *)&val, sizeof(uint32_t), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
     int8_t ReadInt8(const intptr_t &offset = 0)
     {
         char val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(int8_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
 
     int16_t ReadInt16BE(const intptr_t &offset = 0)
     {
         int16_t val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(int16_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     int16_t ReadInt16LE(const intptr_t &offset = 0)
     {
         int16_t val = 0;
-        ReadDataLE((uint8_t *)&val, sizeof(int16_t), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
     int32_t ReadInt32BE(const intptr_t &offset = 0)
     {
         int32_t val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(int32_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     int32_t ReadInt32LE(const intptr_t &offset = 0)
     {
         int32_t val = 0;
-        ReadDataLE((uint8_t *)&val, sizeof(int32_t), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
     int64_t ReadInt64BE(const intptr_t &offset = 0)
     {
         int64_t val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(int64_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     int64_t ReadInt64LE(const intptr_t &offset = 0)
     {
         int64_t val = 0;
-        ReadDataLE((uint8_t *)&val, sizeof(int64_t), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
     uint64_t ReadUInt64BE(const intptr_t &offset = 0)
     {
         uint64_t val = 0;
-        ReadDataBE((uint8_t *)&val, sizeof(uint64_t), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     uint64_t ReadUInt64LE(const intptr_t &offset = 0)
     {
         uint64_t val = 0;
-        ReadDataLE((uint8_t *)&val, sizeof(uint64_t), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
     float ReadFloatBE(const intptr_t &offset = 0)
     {
         float val = 0.0f;
-        ReadDataBE((uint8_t *)&val, sizeof(float), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     float ReadFloatLE(const intptr_t &offset = 0)
     {
         float val = 0.0f;
-        ReadDataLE((uint8_t *)&val, sizeof(float), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
     double ReadDoubleBE(const intptr_t &offset = 0)
     {
         double val = 0.0;
-        ReadDataBE((uint8_t *)&val, sizeof(double), offset);
+        ReadNumber(val, offset, true);
         return val;
     }
     double ReadDoubleLE(const intptr_t &offset = 0)
     {
         double val = 0.0;
-        ReadDataLE((uint8_t *)&val, sizeof(double), offset);
+        ReadNumber(val, offset, false);
         return val;
     }
 
@@ -458,6 +478,25 @@ struct CDataReader
     wstr_t ReadWStringBE(size_t size = 0, const intptr_t &offset = 0);
     wstr_t ReadWStringLE(size_t size = 0, const intptr_t &offset = 0);
     wstr_t ReadWString(size_t size = 0, bool bigEndian = true, const intptr_t &offset = 0);
+private:
+    template <typename T>
+    void ReadNumber(T &value, intptr_t offset, bool bigEndian)
+    {
+        auto bytes = reinterpret_cast<uint8_t *>(&value);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        constexpr bool hostIsBigEndian = true;
+#else
+        constexpr bool hostIsBigEndian = false;
+#endif
+        if (bigEndian == hostIsBigEndian)
+        {
+            ReadDataLE(bytes, sizeof(T), offset);
+        }
+        else
+        {
+            ReadDataBE(bytes, sizeof(T), offset);
+        }
+    }
 };
 
 struct CMappedFile : public CDataReader

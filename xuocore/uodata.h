@@ -551,7 +551,8 @@ struct CUopMappedFile : public CMappedFile // FIXME: not needed
     std::vector<uint64_t> m_FileOffsets;
     UopSectionHeaderMap m_MapByHash;
     UopSectionHeaderMap m_MapByOffset;
-#if defined(XUO_EMSC)
+#if defined(XUO_EMSC) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+    // Decode the UOP index into stable, host-order storage when the pack is file-backed or the host is big-endian.
     // web: the pack is file-backed (nothing is mapped) - the table is parsed
     // through the windowed reader into this owned, stable storage, because
     // the asset pointers below must outlive the parse. Header points into
@@ -579,7 +580,7 @@ struct CUopMappedFile : public CMappedFile // FIXME: not needed
         m_FileOffsets.clear();
         m_MapByHash.clear();
         m_MapByOffset.clear();
-#if defined(XUO_EMSC)
+#if defined(XUO_EMSC) || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
         m_OwnedEntries.clear();
 #endif
     }
@@ -698,7 +699,7 @@ private:
     UopAnimationFrame UopReadAnimationFrame();
     std::vector<UopAnimationFrame> UopReadAnimationFramesData();
     uint8_t *MulReadAnimationData(const AnimationDirection &direction) const;
-    void LoadAnimationFrame(AnimationFrame &frame, uint16_t *palette, LoadPixelData16Cb pLoadFunc);
+    void LoadAnimationFrame(AnimationFrame &frame, const le_u16 *palette, LoadPixelData16Cb pLoadFunc);
 
     bool LoadWithUop();
     bool LoadWithMul();

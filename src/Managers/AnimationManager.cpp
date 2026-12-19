@@ -1589,7 +1589,7 @@ AnimationFrameInfo CAnimationManager::GetAnimationDimensions(
         }
         if (frame.CenterY >= 0)
         {
-            frame.Height += frame.CenterY;
+            frame.Height = frame.Height + frame.CenterY;
         }
     }
     return frame;

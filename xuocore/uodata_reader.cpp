@@ -71,7 +71,7 @@ std::vector<uint16_t> uo_art_pixels(
     {
         return {};
     }
-    uint16_t *P = (uint16_t *)artBlock->data();
+    const le_u16 *P = (const le_u16 *)artBlock->data();
 #else
     // native: io.Address must land inside the backing mapped file (art.mul or
     // artLegacyMUL.uop). A corrupt/streamed idx entry bakes a wild pointer:
@@ -101,7 +101,7 @@ std::vector<uint16_t> uo_art_pixels(
             return {};
         }
     }
-    uint16_t *P = (uint16_t *)io.Address;
+    const le_u16 *P = (const le_u16 *)io.Address;
 #endif
     uint16_t color = io.Color;
     std::vector<uint16_t> pixels;
@@ -187,9 +187,9 @@ std::vector<uint16_t> uo_art_pixels(
             // stump buffer above is a different source, so this walk restarts
             // from the block header
 #if defined(XUO_EMSC)
-            uint16_t *ptr = reinterpret_cast<uint16_t *>(artBlock->data() + 4);
+            const le_u16 *ptr = reinterpret_cast<const le_u16 *>(artBlock->data() + 4);
 #else
-            uint16_t *ptr = (uint16_t *)(io.Address + 4);
+            const le_u16 *ptr = (const le_u16 *)(io.Address + 4);
 #endif
             width = *ptr;
             if ((width == 0) || width >= 1024)
@@ -207,7 +207,7 @@ std::vector<uint16_t> uo_art_pixels(
             }
 
             ptr++;
-            uint16_t *lineOffsets = ptr;
+            const le_u16 *lineOffsets = ptr;
             uint8_t *dataStart = (uint8_t *)ptr + (height * 2);
 #if defined(XUO_EMSC)
             // web: io.Address is a file offset, the block lives in the
@@ -268,7 +268,7 @@ std::vector<uint16_t> uo_art_pixels(
                 pixels.clear();
                 return pixels;
             }
-            ptr = (uint16_t *)(dataStart + (lineOffsets[0] * 2));
+            ptr = (const le_u16 *)(dataStart + (lineOffsets[0] * 2));
             while (Y < height)
             {
                 if (readOutOfBounds(ptr, 4))
@@ -325,7 +325,7 @@ std::vector<uint16_t> uo_art_pixels(
                             pixels.clear();
                             return pixels;
                         }
-                        ptr = (uint16_t *)(dataStart + (lineOffsets[Y] * 2));
+                        ptr = (const le_u16 *)(dataStart + (lineOffsets[Y] * 2));
                     }
                 }
             }
@@ -386,7 +386,7 @@ std::vector<uint16_t> uo_gump_pixels(CIndexObject &io)
 {
     vfs_gump_dims_resolve(&io); // streamed hole-baked entries fetch + cache dims on first use
     std::vector<uint8_t> decoded;
-    const uint32_t *lookupList = nullptr;
+    const le_u32 *lookupList = nullptr;
     int halfLen = 0;
     const uint8_t *dataStart = nullptr;
 
@@ -417,12 +417,12 @@ std::vector<uint16_t> uo_gump_pixels(CIndexObject &io)
 
         io.Width = int32_t(width);
         io.Height = int32_t(height);
-        lookupList = reinterpret_cast<const uint32_t *>(decoded.data() + 8);
+        lookupList = reinterpret_cast<const le_u32 *>(decoded.data() + 8);
         halfLen = int((decoded.size() - 8) >> 2);
     }
     else
     {
-        lookupList = reinterpret_cast<const uint32_t *>(io.Address);
+        lookupList = reinterpret_cast<const le_u32 *>(io.Address);
         halfLen = int(io.DataSize >> 2);
     }
 
@@ -458,7 +458,7 @@ std::vector<uint16_t> uo_gump_pixels(CIndexObject &io)
             io.Width = int32_t(width);
             io.Height = int32_t(height);
         }
-        lookupList = reinterpret_cast<const uint32_t *>(storedPayload->data() + 8);
+        lookupList = reinterpret_cast<const le_u32 *>(storedPayload->data() + 8);
         halfLen = int((storedPayload->size() - 8) >> 2);
         dataStart = storedPayload->data() + 8;
     }
@@ -680,17 +680,17 @@ bool uo_texmap_pixels(CIndexObject &io, std::vector<uint16_t> &pixels, int &w, i
         return false;
     }
     std::vector<uint8_t> texBlock;
-    const uint16_t *p = nullptr;
+    const le_u16 *p = nullptr;
     if (g_FileManager.m_TextureMul.IsFileBacked() && g_FileManager.m_TextureMul.Loaded())
     {
         texBlock.resize(io.DataSize);
         g_FileManager.m_TextureMul.Seek(io.Address);
         g_FileManager.m_TextureMul.ReadDataLE(texBlock.data(), io.DataSize);
-        p = reinterpret_cast<const uint16_t *>(texBlock.data());
+        p = reinterpret_cast<const le_u16 *>(texBlock.data());
     }
     else
     {
-        p = reinterpret_cast<const uint16_t *>(io.Address);
+        p = reinterpret_cast<const le_u16 *>(io.Address);
     }
     if (p == nullptr)
     {

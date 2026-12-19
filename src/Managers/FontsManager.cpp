@@ -979,7 +979,7 @@ CPoint2Di CFontsManager::GetCaretPosW(
         return p;
     }
 
-    uint32_t *table = (uint32_t *)m_UnicodeFontAddress[font];
+    le_u32 *table = (le_u32 *)m_UnicodeFontAddress[font];
     //loop throgh lines to get width and height
     while (info != nullptr)
     {
@@ -1057,7 +1057,7 @@ int CFontsManager::CalculateCaretPosW(
 
     int height = 0;
 
-    uint32_t *table = (uint32_t *)m_UnicodeFontAddress[font];
+    le_u32 *table = (le_u32 *)m_UnicodeFontAddress[font];
     int pos = 0;
     bool found = false;
 
@@ -1160,12 +1160,12 @@ int CFontsManager::GetWidthW(uint8_t font, const wstr_t &str)
         return 0;
     }
 
-    auto *table = (uint32_t *)m_UnicodeFontAddress[font];
+    auto *table = (le_u32 *)m_UnicodeFontAddress[font];
     int textLength = 0;
     int maxTextLength = 0;
     for (const auto &c : strSafe)
     {
-        uint32_t &offset = table[c];
+        const uint32_t offset = table[c];
         if ((offset != 0u) && offset != 0xFFFFFFFF)
         {
             uint8_t *ptr = (uint8_t *)((size_t)table + offset);
@@ -1277,7 +1277,7 @@ wstr_t CFontsManager::GetTextByWidthW(uint8_t font, const wstr_t &str, int width
         return wstr_t({});
     }
 
-    uint32_t *table = (uint32_t *)m_UnicodeFontAddress[font];
+    le_u32 *table = (le_u32 *)m_UnicodeFontAddress[font];
 
     if (isCropped)
     {
@@ -2034,7 +2034,7 @@ PMULTILINES_FONT_INFO CFontsManager::GetInfoHTML(
     for (int i = 0; i < (int)htmlData.size(); i++)
     {
         auto si = htmlData[i].Char;
-        uint32_t *table = (uint32_t *)m_UnicodeFontAddress[htmlData[i].Font];
+        le_u32 *table = (le_u32 *)m_UnicodeFontAddress[htmlData[i].Font];
 
         if (si == 0x000D || si == L'\n')
         {
@@ -2266,7 +2266,7 @@ PMULTILINES_FONT_INFO CFontsManager::GetInfoW(
         return GetInfoHTML(font, strSafe, align, flags, width);
     }
 
-    uint32_t *table = (uint32_t *)m_UnicodeFontAddress[font];
+    le_u32 *table = (le_u32 *)m_UnicodeFontAddress[font];
 
     PMULTILINES_FONT_INFO info = new MULTILINES_FONT_INFO();
     info->Reset();
@@ -2638,7 +2638,7 @@ std::vector<uint32_t> CFontsManager::GeneratePixelsW(
     const int blocksize = height * width;
     pData.resize(blocksize, 0);
 
-    auto *table = (uint32_t *)m_UnicodeFontAddress[font];
+    auto *table = (le_u32 *)m_UnicodeFontAddress[font];
     int lineOffsY = 1 + m_TopMargin;
     PMULTILINES_FONT_INFO ptr = info;
     uint32_t datacolor = 0;
@@ -2702,7 +2702,7 @@ std::vector<uint32_t> CFontsManager::GeneratePixelsW(
         {
             const MULTILINES_FONT_DATA &dataPtr = ptr->Data[i];
             const auto &si = dataPtr.item;
-            table = (uint32_t *)m_UnicodeFontAddress[dataPtr.font];
+            table = (le_u32 *)m_UnicodeFontAddress[dataPtr.font];
             if (!isLink)
             {
                 oldLink = dataPtr.linkID;

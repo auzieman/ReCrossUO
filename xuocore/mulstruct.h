@@ -6,6 +6,45 @@
 #include <stdint.h>
 #include <vector> // FIXME
 
+// UO data files are little-endian and are read by casting mapped memory to
+// these structs. le_t keeps the file's byte order in storage and converts on
+// access, so the same struct casts work on big-endian hosts.
+template <typename T>
+struct le_t
+{
+    T raw;
+
+    le_t() = default;
+    constexpr le_t(T v)
+        : raw(swap(v))
+    {
+    }
+    constexpr operator T() const { return swap(raw); }
+    le_t &operator=(T v)
+    {
+        raw = swap(v);
+        return *this;
+    }
+
+    static constexpr T swap(T v)
+    {
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+        if (sizeof(T) == 2)
+            return (T)__builtin_bswap16((uint16_t)v);
+        if (sizeof(T) == 4)
+            return (T)__builtin_bswap32((uint32_t)v);
+        if (sizeof(T) == 8)
+            return (T)__builtin_bswap64((uint64_t)v);
+#endif
+        return v;
+    }
+};
+typedef le_t<uint16_t> le_u16;
+typedef le_t<int16_t> le_i16;
+typedef le_t<uint32_t> le_u32;
+typedef le_t<int32_t> le_i32;
+typedef le_t<uint64_t> le_u64;
+
 // References:
 // https://uo.stratics.com/heptazane/fileformats.shtml
 
@@ -15,10 +54,10 @@
 struct AnimationFrameInfo
 {
     //  uint16_t Palette[512];
-    int16_t CenterX = 0;
-    int16_t CenterY = 0;
-    int16_t Width = 0;
-    int16_t Height = 0;
+    le_i16 CenterX = 0;
+    le_i16 CenterY = 0;
+    le_i16 Width = 0;
+    le_i16 Height = 0;
 };
 static_assert(sizeof(AnimationFrameInfo) == 8, "Invalid Animation Frame Info size");
 
@@ -32,37 +71,37 @@ static_assert(sizeof(AnimationState) == sizeof(uint32_t), "Invalid AnimationStat
 
 struct VERDATA_HEADER
 {
-    uint32_t FileID;
-    uint32_t BlockID;
-    uint32_t Position;
-    uint32_t Size;
-    uint32_t GumpData;
+    le_u32 FileID;
+    le_u32 BlockID;
+    le_u32 Position;
+    le_u32 Size;
+    le_u32 GumpData;
 };
 static_assert(sizeof(VERDATA_HEADER) == 20, "Invalid VERDATA_HEADER size");
 
 struct IdxImageData
 {
-    uint16_t Height;
-    uint16_t Width;
+    le_u16 Height;
+    le_u16 Width;
 };
 struct IdxSoundData
 {
-    uint16_t Index;
-    uint16_t Reserved;
+    le_u16 Index;
+    le_u16 Reserved;
 };
 
 // clang-format off
 // difference between format versions on unions
 struct IndexBlock
 {
-    uint32_t Position;
-    uint32_t Size;
+    le_u32 Position;
+    le_u32 Size;
     union
     {
         IdxImageData GumpData;
         IdxImageData LightData;
         IdxSoundData SoundData;
-        uint32_t Unknown; // Map, Sta, Multi, Skills, Art, Anim, Texture
+        le_u32 Unknown; // Map, Sta, Multi, Skills, Art, Anim, Texture
     };
 };
 // clang-format on
@@ -80,22 +119,22 @@ typedef IndexBlock StaIdxBlock;
 
 struct MAP_CELLS
 {
-    uint16_t TileID;
+    le_u16 TileID;
     char Z;
 };
 static_assert(sizeof(MAP_CELLS) == 3, "Invalid MAP_CELLS size");
 
 struct MAP_BLOCK
 {
-    uint32_t Header;
+    le_u32 Header;
     MAP_CELLS Cells[64];
 };
 static_assert(sizeof(MAP_BLOCK) == 196, "Invalid MAP_BLOCK size");
 
 struct RADAR_MAP_CELLS
 {
-    uint16_t Graphic;
-    uint16_t Hue;
+    le_u16 Graphic;
+    le_u16 Hue;
     char Z;
     char IsLand;
 };
@@ -109,38 +148,38 @@ static_assert(sizeof(RADAR_MAP_BLOCK) == 384, "Invalid RADAR_MAP_BLOCK size");
 
 struct STATICS_BLOCK
 {
-    uint16_t Color;
+    le_u16 Color;
     uint8_t X;
     uint8_t Y;
     char Z;
-    uint16_t Hue;
+    le_u16 Hue;
 };
 static_assert(sizeof(STATICS_BLOCK) == 7, "Invalid STATICS_BLOCK size");
 
 struct MulLandTile1
 {
-    uint32_t Flags;
-    uint16_t TexID;
+    le_u32 Flags;
+    le_u16 TexID;
     char Name[20];
 };
 static_assert(sizeof(MulLandTile1) == 26, "Invalid MulLandTile1 (<7.0.9) size");
 
 struct MulLandTileGroup1
 {
-    uint32_t Header;
+    le_u32 Header;
     MulLandTile1 Tiles[32];
 };
 static_assert(sizeof(MulLandTileGroup1) == 836, "Invalid MulLandTileGroup1 (<7.0.9) size");
 
 struct MulStaticTile1
 {
-    uint32_t Flags;
+    le_u32 Flags;
     uint8_t Weight;
     uint8_t Layer;
-    uint32_t Count;
-    uint16_t AnimID;
-    uint16_t Hue;
-    uint16_t LightIndex;
+    le_u32 Count;
+    le_u16 AnimID;
+    le_u16 Hue;
+    le_u16 LightIndex;
     uint8_t Height;
     char Name[20];
 };
@@ -148,35 +187,35 @@ static_assert(sizeof(MulStaticTile1) == 37, "Invalid MulStaticTile1 (<7.0.9) siz
 
 struct MulStaticTileGroup1
 {
-    uint32_t Header;
+    le_u32 Header;
     MulStaticTile1 Tiles[32];
 };
 static_assert(sizeof(MulStaticTileGroup1) == 1188, "Invalid MulStaticTileGroup1 (<7.0.9) size");
 
 struct MulLandTile2
 {
-    uint64_t Flags;
-    uint16_t TexID;
+    le_u64 Flags;
+    le_u16 TexID;
     char Name[20];
 };
 static_assert(sizeof(MulLandTile2) == 30, "Invalid MulLandTile2 (>=7.0.9) size");
 
 struct MulLandTileGroup2
 {
-    uint32_t Header;
+    le_u32 Header;
     MulLandTile2 Tiles[32];
 };
 static_assert(sizeof(MulLandTileGroup2) == 964, "Invalid MulLandTileGroup2 (>=7.0.9) size");
 
 struct MulStaticTile2
 {
-    uint64_t Flags;
+    le_u64 Flags;
     uint8_t Weight;
     uint8_t Layer;
-    uint32_t Count;
-    uint16_t AnimID;
-    uint16_t Hue;
-    uint16_t LightIndex;
+    le_u32 Count;
+    le_u16 AnimID;
+    le_u16 Hue;
+    le_u16 LightIndex;
     uint8_t Height;
     char Name[20];
 };
@@ -184,7 +223,7 @@ static_assert(sizeof(MulStaticTile2) == 41, "Invalid MulStaticTile2 (>=7.0.9) si
 
 struct MulStaticTileGroup2
 {
-    uint32_t Header; // TODO: Check what this and other headers are (crc32?)
+    le_u32 Header; // TODO: Check what this and other headers are (crc32?)
     MulStaticTile2 Tiles[32];
 };
 static_assert(sizeof(MulStaticTileGroup2) == 1316, "Invalid MulStaticTileGroup2 (>=7.0.9) size");
@@ -219,62 +258,62 @@ static_assert(sizeof(MulStaticTile) == sizeof(MulStaticTile2), "Invalid MulStati
 
 struct MULTI_BLOCK
 {
-    uint16_t ID;
-    int16_t X;
-    int16_t Y;
-    int16_t Z;
-    uint32_t Flags;
+    le_u16 ID;
+    le_i16 X;
+    le_i16 Y;
+    le_i16 Z;
+    le_u32 Flags;
 };
 static_assert(sizeof(MULTI_BLOCK) == 12, "Invalid MULTI_BLOCK size");
 
 struct MULTI_BLOCK_NEW
 {
-    uint16_t ID;
-    int16_t X;
-    int16_t Y;
-    int16_t Z;
-    uint32_t Flags;
-    int32_t Unknown;
+    le_u16 ID;
+    le_i16 X;
+    le_i16 Y;
+    le_i16 Z;
+    le_u32 Flags;
+    le_i32 Unknown;
 };
 static_assert(sizeof(MULTI_BLOCK_NEW) == 16, "Invalid MULTI_BLOCK_NEW size");
 
 struct HUES_BLOCK
 {
-    uint16_t ColorTable[32];
-    uint16_t TableStart;
-    uint16_t TableEnd;
+    le_u16 ColorTable[32];
+    le_u16 TableStart;
+    le_u16 TableEnd;
     char Name[20];
 };
 static_assert(sizeof(HUES_BLOCK) == 88, "Invalid HUES_BLOCK size");
 
 struct HUES_GROUP
 {
-    uint32_t Header;
+    le_u32 Header;
     HUES_BLOCK Entries[8];
 };
 static_assert(sizeof(HUES_GROUP) == 708, "Invalid HUES_GROUP size");
 
 struct VERDATA_HUES_BLOCK
 {
-    uint16_t ColorTable[32];
-    uint16_t TableStart;
-    uint16_t TableEnd;
+    le_u16 ColorTable[32];
+    le_u16 TableStart;
+    le_u16 TableEnd;
     char Name[20];
-    uint16_t Unk[32];
+    le_u16 Unk[32];
 };
 static_assert(sizeof(VERDATA_HUES_BLOCK) == 152, "Invalid VERDATA_HUES_BLOCK size");
 
 struct VERDATA_HUES_GROUP
 {
-    uint32_t Header;
+    le_u32 Header;
     VERDATA_HUES_BLOCK Entries[8];
 };
 static_assert(sizeof(VERDATA_HUES_GROUP) == 1220, "Invalid VERDATA_HUES_GROUP size");
 
 struct GUMP_BLOCK
 {
-    uint16_t Value;
-    uint16_t Run;
+    le_u16 Value;
+    le_u16 Run;
 };
 static_assert(sizeof(GUMP_BLOCK) == 4, "Invalid GUMP_BLOCK size");
 
@@ -289,10 +328,10 @@ static_assert(sizeof(SKILLS_BLOCK) == 0, "Invalid SKILLS_BLOCK size");
 /*
 struct BODYCONV_DATA
 {
-    int16_t Anim2;
-    int16_t Anim3;
-    int16_t Anim4;
-    int16_t Anim5;
+    le_i16 Anim2;
+    le_i16 Anim3;
+    le_i16 Anim4;
+    le_i16 Anim5;
 
     void Reset()
     {
@@ -360,7 +399,7 @@ struct FONT_OBJECT
 {
     uint8_t Width;
     uint8_t Height;
-    uint32_t Texture; // GLuint
+    le_u32 Texture; // GLuint
     uint8_t *Data;
 };
 static_assert(sizeof(FONT_OBJECT) == 14, "Invalid FONT_OBJECT size");
@@ -378,10 +417,10 @@ static_assert(sizeof(UNICODE_FONT_DATA) == 4, "Invalid UNICODE_FONT_DATA size");
 struct SOUND_BLOCK
 {
     char Name[16];
-    uint32_t Unknown1;
-    uint32_t Unknown2;
-    uint32_t Unknown3;
-    uint32_t Unknown4;
+    le_u32 Unknown1;
+    le_u32 Unknown2;
+    le_u32 Unknown3;
+    le_u32 Unknown4;
     //Data;
 };
 static_assert(sizeof(SOUND_BLOCK) == 32, "Invalid SOUND_BLOCK size");

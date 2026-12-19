@@ -2228,7 +2228,7 @@ void CGameScreen::Render()
 
                 uint32_t tiledataFlags = (uint32_t)(
                     selRwo->IsStaticGroupObject() ?
-                        ((CRenderStaticObject *)selRwo)->GetStaticData()->Flags :
+                        (uint64_t)((CRenderStaticObject *)selRwo)->GetStaticData()->Flags :
                         0);
 
                 sprintf_s(

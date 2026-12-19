@@ -680,7 +680,7 @@ wstr_t CDataReader::ReadWString(size_t size, bool bigEndian, const intptr_t &off
             uint8_t *buf = ptr;
             while (buf <= End)
             {
-                uint16_t val = (bigEndian ? ((buf[0] << 8) | buf[1]) : *(uint16_t *)buf);
+                uint16_t val = (bigEndian ? ((buf[0] << 8) | buf[1]) : (buf[0] | (buf[1] << 8)));
                 buf += 2;
                 if (val == 0u)
                 {

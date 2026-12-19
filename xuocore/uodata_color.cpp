@@ -97,7 +97,11 @@ uint16_t uo_radar_color(int id)
                 // one large read (mapped copy on native, bounded reads on
                 // web) exactly like the client's color manager does
                 file.Seek(0);
-                file.ReadDataLE((uint8_t *)s_table.data(), size);
+                file.ReadDataLE((uint8_t *)s_table.data(), s_table.size() * sizeof(uint16_t));
+                for (auto &color : s_table)
+                {
+                    color = le_u16::swap(color);
+                }
             }
         }
     }
