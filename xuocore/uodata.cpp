@@ -2094,7 +2094,7 @@ uint8_t *CFileManager::MulReadAnimationData(const AnimationDirection &direction)
     // web streaming hardening: a bogus/unlanded index entry used to hand out
     // a pointer outside the mapping; the palette/frame reads in
     // LoadAnimationFrame then walked off the wasm heap and trapped the client
-    if (file.Start == nullptr || size_t(direction.Address) + direction.Size > file.Size)
+    if (file.Start == nullptr || uint64_t(direction.Address) + direction.Size > file.Size)
     {
         return nullptr;
     }
@@ -3024,7 +3024,12 @@ void CFileManager::UopReadIndexFile(
 
 UopAnimationHeader CFileManager::UopReadAnimationHeader()
 {
-    UopAnimationHeader hdr;
+    UopAnimationHeader hdr{};
+    if (Start == nullptr || Size < 40)
+    {
+        Ptr = End;
+        return hdr;
+    }
     hdr.Format = ReadUInt32LE();
     hdr.Version = ReadUInt32LE();
     hdr.DecompressedSize = ReadUInt32LE();
@@ -3036,13 +3041,26 @@ UopAnimationHeader CFileManager::UopReadAnimationHeader()
     hdr.HeaderSize = ReadUInt32LE();
     hdr.FrameCount = ReadUInt32LE();
     hdr.Offset = ReadUInt32LE();
-    Ptr = Start + hdr.Offset;
+    if (hdr.Offset <= Size)
+    {
+        Ptr = Start + hdr.Offset;
+    }
+    else
+    {
+        hdr.FrameCount = 0;
+        Ptr = End;
+    }
     return hdr;
 }
 
 UopAnimationFrame CFileManager::UopReadAnimationFrame()
 {
-    UopAnimationFrame frame;
+    UopAnimationFrame frame{};
+    if (Ptr == nullptr || Ptr < Start || size_t(End - Ptr) < 16)
+    {
+        Ptr = End;
+        return frame;
+    }
     frame.DataStart = Ptr;
     frame.GroupId = ReadInt16LE();
     frame.FrameId = ReadInt16LE();
@@ -3055,9 +3073,13 @@ UopAnimationFrame CFileManager::UopReadAnimationFrame()
 std::vector<UopAnimationFrame> CFileManager::UopReadAnimationFramesData()
 {
     auto header = UopReadAnimationHeader();
+    const size_t maxFrames =
+        (Ptr != nullptr && Ptr >= Start && Ptr <= End) ? (size_t(End - Ptr) / 16) : 0;
+    const uint32_t count =
+        header.FrameCount <= maxFrames ? header.FrameCount : uint32_t(maxFrames);
     std::vector<UopAnimationFrame> data;
-    data.reserve(header.FrameCount);
-    for (uint32_t i = 0; i < header.FrameCount; i++)
+    data.reserve(count);
+    for (uint32_t i = 0; i < count; i++)
     {
         data.emplace_back(UopReadAnimationFrame());
     }
@@ -3089,7 +3111,7 @@ void CFileManager::UopReadAnimationFrameInfo(
     }
     else
     {
-        scratchBuffer.reserve(block->DecompressedSize);
+        scratchBuffer.resize(block->DecompressedSize);
         if (!UopDecompressBlock(block, scratchBuffer.data(), direction.FileIndex))
         {
             return;
@@ -3098,6 +3120,10 @@ void CFileManager::UopReadAnimationFrameInfo(
     // FIXME: CFileManager SHOULD not be a DataReader! In fact, no class need to be. Clean up!
     SetData(scratchBuffer.data(), scratchSize);
     const auto header = UopReadAnimationHeader();
+    if (header.FrameCount == 0)
+    {
+        return;
+    }
     // frame records carry their (group, frame) ids: search for the requested
     // one (dimensions are per record) and fall back to the first record when
     // the pack has no entry for it
@@ -3107,7 +3133,7 @@ void CFileManager::UopReadAnimationFrameInfo(
         header.FrameCount != 0 ? header.FrameCount / MAX_MOBILE_DIRECTIONS : 0;
     const uint16_t wantFrameId =
         uint16_t(perDirection != 0 ? anim.Direction * perDirection + frameIndex + 1 : 1);
-    for (uint32_t i = 1; i < header.FrameCount; i++)
+    for (uint32_t i = 1; i < header.FrameCount && !IsEOF(); i++)
     {
         auto candidate = UopReadAnimationFrame();
         if (candidate.FrameId == wantFrameId)
@@ -3116,15 +3142,22 @@ void CFileManager::UopReadAnimationFrameInfo(
             break;
         }
     }
-    Ptr = frame.DataStart + frame.PixelDataOffset + PALETTE_SIZE;
-    // corrupt/truncated block hardening: validate before dereferencing (a
-    // garbage offset used to trap the heap here)
-    if (
-        frame.DataStart == nullptr || frame.DataStart < scratchBuffer.data() ||
-        Ptr + sizeof(AnimationFrameInfo) > scratchBuffer.data() + scratchSize)
+    // corrupt/truncated block hardening: validate offset arithmetic in 64-bit
+    // before adding to a 32-bit pointer (wrapping past 0xffffffff bypasses Ptr > End)
+    const uint8_t *scratchBegin = scratchBuffer.data();
+    const uint8_t *scratchEnd = scratchBegin + scratchSize;
+    if (frame.DataStart == nullptr || frame.DataStart < scratchBegin ||
+        frame.DataStart > scratchEnd)
     {
         return;
     }
+    const uint64_t needBytes =
+        uint64_t(frame.PixelDataOffset) + PALETTE_SIZE + sizeof(AnimationFrameInfo);
+    if (needBytes > uint64_t(scratchEnd - frame.DataStart))
+    {
+        return;
+    }
+    Ptr = frame.DataStart + frame.PixelDataOffset + PALETTE_SIZE;
     auto frameInfo = (AnimationFrameInfo *)Ptr;
     // the client refuses zero-sized frames outright (silent no-draw)
     if (frameInfo->Width == 0 || frameInfo->Height == 0)
@@ -3158,7 +3191,7 @@ CFileManager::UopReadAnimationFrames(const AnimationState &anim, LoadPixelData16
     }
     else
     {
-        scratchBuffer.reserve(block->DecompressedSize);
+        scratchBuffer.resize(block->DecompressedSize);
         if (!UopDecompressBlock(block, scratchBuffer.data(), direction.FileIndex))
         {
             return false;
@@ -3227,10 +3260,10 @@ CFileManager::UopReadAnimationFrames(const AnimationState &anim, LoadPixelData16
         {
             continue;
         }
-        if (frameData.DataStart < scratchBegin ||
-            frameData.DataStart + frameData.PixelDataOffset + PALETTE_SIZE +
-                    sizeof(AnimationFrameInfo) >
-                scratchEnd)
+        const uint64_t needBytes =
+            uint64_t(frameData.PixelDataOffset) + PALETTE_SIZE + sizeof(AnimationFrameInfo);
+        if (frameData.DataStart < scratchBegin || frameData.DataStart > scratchEnd ||
+            needBytes > uint64_t(scratchEnd - frameData.DataStart))
         {
             Error(
                 Data,
@@ -3268,7 +3301,13 @@ void CFileManager::MulReadAnimationFrameInfo(
 
     Move(PALETTE_SIZE);
     uint8_t *dataStart = Ptr;
-    int frameCount = ReadUInt32LE();
+    uint32_t frameCount = ReadUInt32LE();
+    const size_t maxFrameCount =
+        (End > dataStart + 4) ? (size_t(End - dataStart - 4) / sizeof(uint32_t)) : 0;
+    if (frameCount > maxFrameCount)
+    {
+        frameCount = uint32_t(maxFrameCount);
+    }
     if (frameCount > 0 && frameIndex >= frameCount)
     {
         frameIndex = 0;
@@ -3277,13 +3316,14 @@ void CFileManager::MulReadAnimationFrameInfo(
     if (frameIndex < frameCount)
     {
         const le_u32 *frameOffset = (const le_u32 *)Ptr;
-        Ptr = dataStart + frameOffset[frameIndex];
-        // corrupt index hardening: validate before dereferencing (a garbage
-        // offset used to read outside the mapped data)
-        if (Ptr == nullptr || Ptr + sizeof(AnimationFrameInfo) > End)
+        const uint32_t off = frameOffset[frameIndex];
+        // corrupt index hardening: validate offset BEFORE pointer addition so
+        // 32-bit pointer wraparound (e.g. 0xFFFFFFFF -> kernel space) cannot occur
+        if (uint64_t(off) + sizeof(AnimationFrameInfo) > uint64_t(End - dataStart))
         {
             return;
         }
+        Ptr = dataStart + off;
         auto frameInfo = (AnimationFrameInfo *)Ptr;
         result = *frameInfo;
     }
@@ -3313,7 +3353,8 @@ CFileManager::MulReadAnimationFrames(const AnimationState &anim, LoadPixelData16
     // the count and its offset table come from the file: bound both against
     // the block data before indexing them, and clamp the stored per-direction
     // count to what the frame array can hold
-    const size_t maxFrameCount = size_t(End - dataStart - 4) / sizeof(uint32_t);
+    const size_t maxFrameCount =
+        (End > dataStart + 4) ? (size_t(End - dataStart - 4) / sizeof(uint32_t)) : 0;
     if (frameCount > maxFrameCount)
     {
         frameCount = uint32_t(maxFrameCount);
@@ -3337,7 +3378,12 @@ CFileManager::MulReadAnimationFrames(const AnimationState &anim, LoadPixelData16
         {
             continue;
         }
-        Ptr = dataStart + frameOffset[i];
+        const uint32_t off = frameOffset[i];
+        if (uint64_t(off) + sizeof(AnimationFrameInfo) > uint64_t(End - dataStart))
+        {
+            continue;
+        }
+        Ptr = dataStart + off;
         LoadAnimationFrame(frame, palette, pLoadFunc);
     }
 
@@ -3352,7 +3398,8 @@ void CFileManager::LoadAnimationFrame(
     // yields a bogus direction.Address/Size); without this check the frame
     // header read below walks off the mapped data and traps the whole wasm
     // heap ("memory access out of bounds"), killing the client
-    if (Ptr == nullptr || Ptr + sizeof(AnimationFrameInfo) > End)
+    if (Ptr == nullptr || Ptr < Start || Ptr > End ||
+        size_t(End - Ptr) < sizeof(AnimationFrameInfo))
     {
         Error(Data, "animation frame data out of bounds");
         return;
@@ -3364,7 +3411,7 @@ void CFileManager::LoadAnimationFrame(
     frame.CenterY = frameInfo->CenterY;
     if (frameInfo->Width == 0 || frameInfo->Height == 0)
     {
-        Error(Data, "image data invalid (%d,%d)", frameInfo->Width, frameInfo->Height);
+        Error(Data, "image data invalid (%d,%d)", (int)frameInfo->Width, (int)frameInfo->Height);
         return;
     }
     // corrupt/short data hardening: garbage dimensions (negative or absurd)
@@ -3375,7 +3422,11 @@ void CFileManager::LoadAnimationFrame(
         frameInfo->Width < 0 || frameInfo->Height < 0 || frameInfo->Width > 1024 ||
         frameInfo->Height > 1024)
     {
-        Error(Data, "image data out of range (%d,%d)", frameInfo->Width, frameInfo->Height);
+        Error(
+            Data,
+            "image data out of range (%d,%d)",
+            (int)frameInfo->Width,
+            (int)frameInfo->Height);
         return;
     }
 
@@ -4848,7 +4899,10 @@ void CFileManager::PatchFiles()
         else if (vh->FileID != PatchAnimIdx && vh->FileID != PatchAnim)
         {
             Warning(
-                Client, "Unused verdata block (fileID) = %i (BlockID+ %i", vh->FileID, vh->BlockID);
+                Client,
+                "Unused verdata block (fileID) = %i (BlockID+ %i",
+                (int)vh->FileID,
+                (int)vh->BlockID);
         }
     }
 }

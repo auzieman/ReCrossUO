@@ -291,10 +291,10 @@ void DrawStaticsDetail(uint16_t id, AssetGridState &state)
     ImGui::Text("Weight: %u", tile.Weight);
     ImGui::Text("Layer: %u", tile.Layer);
     ImGui::Text("Quantity: %u", tile.Count);
-    ImGui::Text("Animation: 0x%04X", tile.AnimID);
-    ImGui::Text("Hue: %u", tile.Hue);
-    ImGui::Text("LightIndex: %u", tile.LightIndex);
-    ImGui::Text("Height: %u", tile.Height);
+    ImGui::Text("Animation: 0x%04X", (unsigned)tile.AnimID);
+    ImGui::Text("Hue: %u", (unsigned)tile.Hue);
+    ImGui::Text("LightIndex: %u", (unsigned)tile.LightIndex);
+    ImGui::Text("Height: %u", (unsigned)tile.Height);
 }
 
 void DrawLandDetail(uint16_t id)
@@ -941,8 +941,8 @@ void TiledataItemDetail(uint32_t id)
     ImGui::Text("Quantity: %u", tile.Count);
     ImGui::Text("Animation: 0x%04X", (uint16_t)tile.AnimID);
     ImGui::Text("Hue: %d", (int)tile.Hue);
-    ImGui::Text("LightIndex: %u", tile.LightIndex);
-    ImGui::Text("Height: %u", tile.Height);
+    ImGui::Text("LightIndex: %u", (unsigned)tile.LightIndex);
+    ImGui::Text("Height: %u", (unsigned)tile.Height);
     if (ImGui::Button("View in Statics"))
     {
         RequestStaticsShow(id);
@@ -1675,7 +1675,7 @@ void DrawHuesTab()
     HuesEntryName(entry, name);
     ImGui::Text("Hue %d", entry + 1);
     ImGui::Text("Name: %.20s", name);
-    ImGui::Text("Table range: %u - %u", block.TableStart, block.TableEnd);
+    ImGui::Text("Table range: %u - %u", (unsigned)block.TableStart, (unsigned)block.TableEnd);
     ImGui::SeparatorText("Palette");
     if (ImGui::BeginTable("##HuePalette", 3, ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg))
     {

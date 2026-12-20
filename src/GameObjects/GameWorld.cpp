@@ -458,6 +458,10 @@ void CGameWorld::ReplaceObject(CGameObject *obj, uint32_t newSerial)
 
 void CGameWorld::RemoveObject(CGameObject *obj)
 {
+    if (obj == nullptr || obj == g_Player)
+    {
+        return;
+    }
     RemoveFromContainer(obj);
 
     uint32_t serial = obj->Serial;

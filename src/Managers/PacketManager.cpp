@@ -5568,6 +5568,13 @@ PACKET_HANDLER(DisplayDeath)
     {
         return;
     }
+    if (owner == g_Player || serial == g_PlayerSerial)
+    {
+        // Never mark the local player object with 0x80000000 for deferred deletion:
+        // player death transitions to a ghost mobile in-place via UpdatePlayer/0x2C,
+        // and deleting g_Player in ProcessAnimation leaves a dangling global pointer.
+        return;
+    }
 
     serial |= 0x80000000;
     g_World->ReplaceObject(owner, serial);
