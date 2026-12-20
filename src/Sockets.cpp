@@ -264,7 +264,8 @@ uint32_t socket_localaddress()
     struct hostent *he = gethostbyname(host);
     if (he == nullptr)
         return 0x7F000001;
-    return *reinterpret_cast<uint32_t *>(he->h_addr);
+    const uint8_t *b = reinterpret_cast<const uint8_t *>(he->h_addr);
+    return (uint32_t(b[0]) << 24) | (uint32_t(b[1]) << 16) | (uint32_t(b[2]) << 8) | uint32_t(b[3]);
 }
 
 bool socket_init()

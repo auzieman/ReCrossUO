@@ -3289,9 +3289,56 @@ ImFont* ImFontAtlas::AddFontFromMemoryTTF(void* font_data, int font_data_size, f
 
 ImFont* ImFontAtlas::AddFontFromMemoryCompressedTTF(const void* compressed_ttf_data, int compressed_ttf_size, float size_pixels, const ImFontConfig* font_cfg_template, const ImWchar* glyph_ranges)
 {
-    const unsigned int buf_decompressed_size = stb_decompress_length((const unsigned char*)compressed_ttf_data);
+    const unsigned char* compressed_bytes = (const unsigned char*)compressed_ttf_data;
+    unsigned char* swapped_bytes = NULL;
+    // binary_to_compressed_c exports uint32_t[] word literals by default; on
+    // big-endian hosts the 0x57BC0000 stb_compress stream magic sits reversed
+    // in memory as 0x00, 0x00, 0xBC, 0x57. Swap each 32-bit word into wire
+    // byte order before stb_decompress_length() / stb_decompress().
+    if (compressed_ttf_size >= 16 &&
+        compressed_bytes[0] == 0x00 && compressed_bytes[1] == 0x00 &&
+        compressed_bytes[2] == 0xBC && compressed_bytes[3] == 0x57)
+    {
+        const size_t aligned_size = ((size_t)compressed_ttf_size + 3u) & ~size_t(3u);
+        swapped_bytes = (unsigned char*)IM_ALLOC(aligned_size);
+        if (swapped_bytes == NULL)
+            return NULL;
+        memset(swapped_bytes, 0, aligned_size);
+        memcpy(swapped_bytes, compressed_bytes, (size_t)compressed_ttf_size);
+        for (size_t off = 0; off < aligned_size; off += 4)
+        {
+            const unsigned char b0 = swapped_bytes[off + 0];
+            const unsigned char b1 = swapped_bytes[off + 1];
+            swapped_bytes[off + 0] = swapped_bytes[off + 3];
+            swapped_bytes[off + 1] = swapped_bytes[off + 2];
+            swapped_bytes[off + 2] = b1;
+            swapped_bytes[off + 3] = b0;
+        }
+        compressed_bytes = swapped_bytes;
+    }
+
+    const unsigned int buf_decompressed_size = stb_decompress_length(compressed_bytes);
+    if (buf_decompressed_size == 0)
+    {
+        if (swapped_bytes)
+            IM_FREE(swapped_bytes);
+        return NULL;
+    }
     unsigned char* buf_decompressed_data = (unsigned char*)IM_ALLOC(buf_decompressed_size);
-    stb_decompress(buf_decompressed_data, (const unsigned char*)compressed_ttf_data, (unsigned int)compressed_ttf_size);
+    if (buf_decompressed_data == NULL)
+    {
+        if (swapped_bytes)
+            IM_FREE(swapped_bytes);
+        return NULL;
+    }
+    const unsigned int decompressed = stb_decompress(buf_decompressed_data, compressed_bytes, (unsigned int)compressed_ttf_size);
+    if (swapped_bytes)
+        IM_FREE(swapped_bytes);
+    if (decompressed == 0)
+    {
+        IM_FREE(buf_decompressed_data);
+        return NULL;
+    }
 
     ImFontConfig font_cfg = font_cfg_template ? *font_cfg_template : ImFontConfig();
     IM_ASSERT(font_cfg.FontData == NULL);

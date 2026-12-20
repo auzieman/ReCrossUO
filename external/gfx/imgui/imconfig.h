@@ -66,6 +66,16 @@
 //#define IMGUI_USER_H_FILENAME         "my_folder/my_imgui_user.h"
 
 //---- Pack vertex colors as BGRA8 instead of RGBA8 (to avoid converting from one to another). Need dedicated backend support.
+//---- Pack vertex colors and RGBA32 atlas pixels into memory-order R, G, B, A
+// bytes on big-endian hosts (glVertexAttribPointer + glTexImage2D with
+// GL_RGBA / GL_UNSIGNED_BYTE read bytes [0]=R, [1]=G, [2]=B, [3]=A).
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#define IM_COL32_R_SHIFT    24
+#define IM_COL32_G_SHIFT    16
+#define IM_COL32_B_SHIFT    8
+#define IM_COL32_A_SHIFT    0
+#define IM_COL32_A_MASK     0x000000FF
+#endif
 //#define IMGUI_USE_BGRA_PACKED_COLOR
 
 //---- Use legacy CRC32-adler tables (used before 1.91.6), in order to preserve old .ini data that you cannot afford to invalidate.

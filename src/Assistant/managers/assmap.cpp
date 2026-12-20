@@ -226,10 +226,10 @@ static uint16_t RadarCellColor(const RADAR_MAP_CELLS &cell)
 // 16bpp 555/alpha-bit color -> opaque RGBA32 (the stb atlas format)
 static uint32_t Color16ToRGBA32(uint16_t color)
 {
-    const int r = ((color >> 10) & 0x1F) * 8;
-    const int g = ((color >> 5) & 0x1F) * 8;
-    const int b = (color & 0x1F) * 8;
-    return 0xFF000000u | (uint32_t(b) << 16) | (uint32_t(g) << 8) | uint32_t(r);
+    const uint8_t r = uint8_t(((color >> 10) & 0x1F) * 8);
+    const uint8_t g = uint8_t(((color >> 5) & 0x1F) * 8);
+    const uint8_t b = uint8_t((color & 0x1F) * 8);
+    return IM_COL32(r, g, b, 0xFF);
 }
 
 // --- texture cache -----------------------------------------------------------
@@ -368,7 +368,7 @@ void RebuildPixels(const XA_MAP_VIEW &view)
 
             if (wx < 0 || wy < 0 || wx >= mapWidth || wy >= mapHeight)
             {
-                row[sx] = 0xFF000000u; // outside the facet (the original drew black)
+                row[sx] = IM_COL32(0, 0, 0, 0xFF); // outside the facet (the original drew black)
                 continue;
             }
 

@@ -116,7 +116,7 @@ AssetViewer_Convert16ToRgba32(const uint16_t *src, uint32_t *dst, uint32_t count
         }
         uint16_t cc = c;
         const uint32_t rgb = hued ? uo_hue_partial_color16(cc, hue) : uo_color16_to_32(cc);
-        dst[i] = rgb | 0xFF000000u;
+        dst[i] = IM_COL32(rgb & 0xFFu, (rgb >> 8) & 0xFFu, (rgb >> 16) & 0xFFu, 0xFFu);
     }
     return count;
 }

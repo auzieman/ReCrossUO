@@ -621,7 +621,20 @@ static unsigned char P8x8[2][256] = {
 #define ROL( x, n ) ( ( ( x ) << ( (n)&0x1F ) ) | ( ( x ) >> ( 32 - ( (n)&0x1F ) ) ) )
 #define ROR( x, n ) ( ( ( x ) >> ( (n)&0x1F ) ) | ( ( x ) << ( 32 - ( (n)&0x1F ) ) ) )
 #define Bswap( x ) ( x )
-#define _b( x, N ) ( ( (unsigned char*)&x )[( (N)&3 ) ^ 0] )
+#define _b( x, N ) ( (uint8_t)( ( (x) >> ( ( (N) & 3 ) * 8 ) ) & 0xFFu ) )
+
+static inline uint32_t tf_load_le32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static inline void tf_store_le32(unsigned char *p, uint32_t v)
+{
+    p[0] = (unsigned char)(v & 0xFFu);
+    p[1] = (unsigned char)((v >> 8) & 0xFFu);
+    p[2] = (unsigned char)((v >> 16) & 0xFFu);
+    p[3] = (unsigned char)((v >> 24) & 0xFFu);
+}
 
 #ifdef _MSC_VER
 #include <stdlib.h> /* get prototypes for rotation functions */
@@ -637,7 +650,7 @@ static unsigned int F32(unsigned int x, unsigned int *k32, int keyLen)
 {
     unsigned char b[4];
 
-    *((unsigned int *)b) = Bswap(x);
+    tf_store_le32(b, Bswap(x));
     switch (((keyLen + 63) / 64) & 3)
     {
         case 0:
@@ -711,7 +724,7 @@ static void cipherInit(cipherInstance *cipher, unsigned char mode, char *IV)
     if ((mode != 1) && (IV))
     {
         for (int i = 0; i < 4; i++)
-            ((unsigned int *)cipher->IV)[i] = Bswap(cipher->iv32[i]);
+            tf_store_le32(cipher->IV + i * 4, Bswap(cipher->iv32[i]));
     }
     cipher->mode = mode;
 }
@@ -768,7 +781,7 @@ static void blockEncrypt(
     {
         for (int i = 0; i < 4; i++)
         {
-            x[i] = Bswap(((unsigned int *)input)[i]) ^ key->subKeys[i];
+            x[i] = Bswap(tf_load_le32(input + i * 4)) ^ key->subKeys[i];
             if (cipher->mode == 2)
                 x[i] ^= cipher->iv32[i];
         }
@@ -796,16 +809,17 @@ static void blockEncrypt(
 
         for (int i = 0; i < 4; i++)
         {
-            ((unsigned int *)outBuffer)[i] = Bswap(x[i] ^ key->subKeys[4 + i]);
+            const uint32_t outWord = Bswap(x[i] ^ key->subKeys[4 + i]);
+            tf_store_le32(outBuffer + i * 4, outWord);
             if (cipher->mode == 2)
-                cipher->iv32[i] = Bswap(((unsigned int *)outBuffer)[i]);
+                cipher->iv32[i] = Bswap(outWord);
         }
     }
 }
 
 void CTwofishCrypt::Init(uint8_t seed[4])
 {
-    memcpy(&m_IP, seed, 4);
+    m_IP = tf_load_le32(seed);
 
     uint8_t tmpBuff[0x100] = { 0 };
 

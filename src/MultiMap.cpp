@@ -95,8 +95,8 @@ void CMultiMap::LoadMap(CGumpMap *gump, CGUIExternalTexture *mapObject)
 
     if (maxPixelValue >= 1)
     {
-        uint16_t *huesData =
-            (uint16_t *)((uint8_t *)g_ColorManager.GetHuesRangePointer() + 30800); // color = 0x015C
+        le_u16 *huesData =
+            (le_u16 *)((uint8_t *)g_ColorManager.GetHuesRangePointer() + 30800); // color = 0x015C
         std::vector<uint16_t> colorTable(maxPixelValue);
         int colorOffset = 31 * maxPixelValue;
         for (int i = 0; i < maxPixelValue; i++)
