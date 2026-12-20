@@ -1112,7 +1112,7 @@ bool LoadGlobalConfig()
     // keys it carries (launcher profiles, remote shard configs)
     if (g_cli["config"].was_set())
     {
-        ParseConfigFile(GetConfigFile(), MSCC_SCOPE_ALL);
+        exists = ParseConfigFile(GetConfigFile(), MSCC_SCOPE_ALL) || exists;
     }
 
     // the explicit profile may name a shard other than the boot identity:
