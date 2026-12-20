@@ -408,6 +408,8 @@ std::vector<uint16_t> uo_gump_pixels(CIndexObject &io)
         uint32_t height = 0;
         memcpy(&width, &decoded[0], sizeof(width));
         memcpy(&height, &decoded[4], sizeof(height));
+        width = le_u32::swap(width);
+        height = le_u32::swap(height);
         constexpr uint32_t maxGumpDimension = 2048;
         if (width == 0 || height == 0 || width > maxGumpDimension || height > maxGumpDimension)
         {
@@ -449,6 +451,8 @@ std::vector<uint16_t> uo_gump_pixels(CIndexObject &io)
             uint32_t height = 0;
             memcpy(&width, storedPayload->data(), sizeof(width));
             memcpy(&height, storedPayload->data() + 4, sizeof(height));
+            width = le_u32::swap(width);
+            height = le_u32::swap(height);
             constexpr uint32_t maxGumpDimension = 2048;
             if (width == 0 || height == 0 || width > maxGumpDimension || height > maxGumpDimension)
             {
