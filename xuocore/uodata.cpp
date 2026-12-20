@@ -371,33 +371,31 @@ bool bwt_decompress(const std::vector<uint8_t> &coded, std::vector<uint8_t> &out
         first = coded[pos];
     }
 
-    // the coded stream carries a 1KB frequency header followed by the two
-    // coded streams, laid out exactly as ClassicUO reads it
-    if (list.size() < 2048)
+    list.resize(li);
+    constexpr size_t frequencyBytes = 256 * sizeof(uint32_t);
+    if (list.size() < frequencyBytes)
     {
         return false;
     }
 
     int partialInput[256 * 3] = {};
-    memcpy(partialInput, list.data(), 1024);
-
-    int sum = 0;
+    CDataReader frequencies(list.data(), frequencyBytes);
+    uint64_t total = 0;
     for (int i = 0; i < 256; i++)
     {
-        sum += partialInput[i];
+        const auto count = frequencies.ReadUInt32LE();
+        total += count;
+        if (total > list.size() - frequencyBytes || total > INT32_MAX)
+        {
+            return false;
+        }
+        partialInput[i] = static_cast<int>(count);
     }
-    if (sum <= 0)
+    if (total == 0)
     {
         return false;
     }
-
-    // the coded reads below index list across [1024, sum + 1024): a coded
-    // stream always carries the frequency header plus at least sum payload
-    // bytes - garbage headers must not walk past the buffer
-    if (uint64_t(sum) + 1024 > list.size())
-    {
-        return false;
-    }
+    const int sum = static_cast<int>(total);
 
     out.assign(size_t(sum), 0);
 
