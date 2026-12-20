@@ -40,6 +40,13 @@ option(RENDER_GL1 "Force OpenGL 1.1 (automatic)" OFF)
 option(XUO_ASSISTANT "Build in-client assistant (default: On)" ON)
 option(XUO_STATIC_BINARY "Fully static link the client executable (musl) (default: Off)" OFF)
 option(XUO_STATIC_CXX_RUNTIME "Statically link libgcc/libstdc++ (portable glibc builds) (default: Off)" OFF)
+option(XUO_USE_SYSTEM_CURL "Use the system libcurl instead of the bundled copy" OFF)
+
+# QuickJS and the virtual filesystem use 64-bit atomics on 32-bit PowerPC.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(powerpc|ppc)$"
+    AND CMAKE_SIZEOF_VOID_P EQUAL 4 AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  string(APPEND CMAKE_CXX_STANDARD_LIBRARIES " -latomic")
+endif()
 
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/CMake)
 
@@ -384,15 +391,18 @@ set(SDL_X11_XF86VM OFF CACHE BOOL "" FORCE)
 
 xuo_dependency(glm glm GLM)
 if (NOT XUO_EMSC)
-  xuo_dependency(cmcurl cmcurl CURL)
-  if (XUO_LAUNCHER_EMBEDDED)
-    # the embedded launcher drags the http/updater stack into the crossuo
-    # client executable, which requires position independent code in the
-    # vendored static curl (libressl already builds with PIC)
-    set_property(TARGET cmcurl PROPERTY POSITION_INDEPENDENT_CODE ON)
+  if(XUO_USE_SYSTEM_CURL)
+    find_package(CURL REQUIRED)
+    set(CURL_LIBRARIES CURL::libcurl)
+    set(3RDPARTY_STATIC SDL3-static)
+  else()
+    xuo_dependency(cmcurl cmcurl CURL)
+    if(XUO_LAUNCHER_EMBEDDED)
+      set_property(TARGET cmcurl PROPERTY POSITION_INDEPENDENT_CODE ON)
+    endif()
+    set(3RDPARTY_STATIC SDL3-static cmcurl)
   endif()
   xuo_dependency(SDL3-static sdl3-3.4.21 SDL3)
-  set(3RDPARTY_STATIC SDL3-static cmcurl)
 else()
   # the wasm build links the vendored SDL3 too (emscripten video driver); the
   # emsdk -sUSE_SDL=2 system port is no longer used
