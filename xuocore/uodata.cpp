@@ -1665,6 +1665,7 @@ bool uop_dictionary_walks(const std::vector<uint8_t> &data)
     }
     uint32_t count = 0;
     memcpy(&count, &data[offsetof(UopDictionary, Count)], sizeof(count));
+    count = le_u32::swap(count);
     if (count == 0 || count - 1 >= MAX_STRINGS)
     {
         return false;
@@ -1678,7 +1679,7 @@ bool uop_dictionary_walks(const std::vector<uint8_t> &data)
         }
         uint16_t len = 0;
         memcpy(&len, &data[at], sizeof(len));
-        at += sizeof(len) + len; // size_t math: no overflow from the u16
+        at += sizeof(len) + le_u16::swap(len); // size_t math: no overflow from the u16
         if (at > data.size())
         {
             return false;
@@ -1720,10 +1721,14 @@ void CFileManager::LoadStringDictionary()
             // two terminators for the last string (its end is the payload
             // end): the walk keeps every read below in bounds and the parse
             // never runs on an empty payload
-            if (!g_stringData.empty())
+            if (uop_dictionary_walks(g_stringData))
             {
                 g_stringData.push_back(0);
                 g_stringData.push_back(0);
+            }
+            else
+            {
+                g_stringData.clear();
             }
         }
     }
@@ -1734,19 +1739,14 @@ void CFileManager::LoadStringDictionary()
     }
     CDataReader reader;
     reader.SetData(&g_stringData[0], g_stringData.size());
-    auto header = (UopDictionary *)reader.Start;
-    Info(
-        Data,
-        "dictionary: %016" PRIx64 " - strings: %u (build value %u)",
-        header->Unk1,
-        header->Count,
-        header->Unk2);
-    reader.Move(sizeof(UopDictionary));
+    const auto magic = reader.ReadUInt64LE();
+    const auto count = reader.ReadUInt32LE();
+    const auto build = reader.ReadUInt32LE();
+    Info(Data, "dictionary: %016" PRIx64 " - strings: %u (build value %u)", magic, count, build);
 
-    assert(header->Count - 1 < MAX_STRINGS);
-    for (int i = 0; i < int(header->Count - 1) && i < MAX_STRINGS; ++i)
+    for (uint32_t i = 0; i + 1 < count; ++i)
     {
-        const auto len = reader.ReadInt16LE();
+        const auto len = reader.ReadUInt16LE();
         *(reader.Ptr - 2) = '\0';
         g_strings[i + 1] = (const char *)reader.Ptr;
         reader.Move(len);
