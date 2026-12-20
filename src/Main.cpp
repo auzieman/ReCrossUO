@@ -1519,14 +1519,13 @@ int main(int argc, char **argv)
             return -1;
         }
     }
-    g_ConfigManager.Init();
-
-    // FIXME: headless: lets end here so we can run on travis for now
+    // ConfigManager initialization creates textures and needs a GL context.
     if (isHeadless)
     {
         return EXIT_SUCCESS;
     }
 
+    g_ConfigManager.Init();
     g_Game.ProcessCommandLine();
     g_GameWindow.Raise();
 #if !defined(XUO_EMSC)
