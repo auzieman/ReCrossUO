@@ -411,7 +411,7 @@ void CAnimationManager::ClearUnusedAnimations(uint32_t ticks)
     }
     if (count)
     {
-        Info(Data, "removed %d animation textures", count);
+        TRACE(Data, "removed %d animation textures", count);
     }
 }
 

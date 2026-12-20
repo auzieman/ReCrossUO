@@ -1276,7 +1276,7 @@ void CGameWorld::UpdateContainedItem(
     UpdateItemInContainer(obj, container, x, y);
     MoveToTop(obj);
 
-    Info(
+    TRACE(
         Client,
         "\t|0x%08X<0x%08X:%04X*%d (%d,%d) %04X",
         containerSerial,

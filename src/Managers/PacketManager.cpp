@@ -1474,7 +1474,7 @@ PACKET_HANDLER(UpdatePlayer)
     // unconditional CGameWorld::UpdatePlayer path below (FixColor + the
     // g_Walker.DenyWalk(-1, -1, -1, -1) reset), so no further gate is needed.
 
-    Info(
+    TRACE(
         Network,
         "0x%08X 0x%04X %i 0x%04X 0x%02X %i %i %i %i %i",
         serial,
@@ -2919,7 +2919,7 @@ static void DisplayConferenceSpeech(const astr_t &username, astr_t text)
         text.erase(0, 1);
     }
 
-    Info(Network, "CHATTEST: speech speaker='%s' text='%s'", speaker.c_str(), text.c_str());
+    TRACE(Network, "CHATTEST: speech speaker='%s' text='%s'", speaker.c_str(), text.c_str());
 
     if (!text.empty())
     {
@@ -3976,10 +3976,10 @@ PACKET_HANDLER(ExtendedCommand)
             uint32_t revision = ReadUInt32BE();
 
             CCustomHouse *house = g_CustomHousesManager.Get(serial);
-            Info(Network, "searching house: 0x%08X 0x%08X", serial, revision);
+            TRACE(Network, "searching house: 0x%08X 0x%08X", serial, revision);
             if (house != nullptr)
             {
-                Info(Network, "house found: 0x%08X 0x%08X", house->Serial, house->Revision);
+                TRACE(Network, "house found: 0x%08X 0x%08X", house->Serial, house->Revision);
             }
 
             if (house == nullptr || house->Revision != revision)
@@ -7959,7 +7959,7 @@ PACKET_HANDLER(CustomHouse)
         house->Revision = revision;
     }
 
-    Info(Network, "house updated in cache: 0x%08X 0x%08X", serial, revision);
+    TRACE(Network, "house updated in cache: 0x%08X 0x%08X", serial, revision);
 
     house->m_Items.clear();
 
