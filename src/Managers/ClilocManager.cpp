@@ -17,6 +17,9 @@ CClilocManager g_ClilocManager;
 // Support (id >= 3000000)
 typedef std::map<uint32_t, astr_t> ClilocMap;
 static ClilocMap s_Cache;
+// ids already scanned for and absent: each Load walks the whole table, so a
+// shard sending custom ids would otherwise rescan it for every tooltip line
+static std::map<uint32_t, bool> s_Missing;
 
 #define CONVERT_CASE(b, x) b ? str_camel_case(x) : x
 
@@ -58,9 +61,8 @@ CCliloc::~CCliloc()
     m_File.Unload();
 }
 
-astr_t CCliloc::Load(uint32_t id)
+bool CCliloc::Load(uint32_t id, astr_t &result)
 {
-    astr_t result;
     if (Loaded)
     {
         m_File.ResetPtr();
@@ -72,45 +74,53 @@ astr_t CCliloc::Load(uint32_t id)
             short len = m_File.ReadUInt16LE();
             if (currentID == id)
             {
-                if (len > 0)
-                {
-                    result = m_File.ReadString(len);
-                    s_Cache[currentID] = result;
-                }
-                return result;
+                // empty entries are real (e.g. 1117095): cache them too, they
+                // must not fall through to the "Unknown Cliloc" placeholder
+                result = len > 0 ? m_File.ReadString(len) : astr_t();
+                s_Cache[currentID] = result;
+                return true;
             }
 
             m_File.Move(len);
         }
     }
-    return result;
+    return false;
 }
 
 astr_t CCliloc::GetX(int id, bool toCamelCase, const char *default_value)
 {
+    astr_t result;
+    bool found = false;
     auto it = s_Cache.find(id);
-    if (it != s_Cache.end() && !(*it).second.empty())
+    if (it != s_Cache.end())
     {
-        return CONVERT_CASE(toCamelCase, (*it).second);
+        result = (*it).second;
+        found = true;
     }
-
-    astr_t result = Load(id);
-    if (Language != "enu")
+    else if (s_Missing.find(id) == s_Missing.end())
     {
-        result = g_ClilocManager.Cliloc("enu")->GetX(id, toCamelCase, default_value);
+        found = Load(id, result);
+    }
+    if (!found && Language != "enu")
+    {
+        return g_ClilocManager.Cliloc("enu")->GetX(id, toCamelCase, default_value);
+    }
+    if (!found)
+    {
+        s_Missing[id] = true;
     }
 
     if (result.length() == 0)
     {
-        if (default_value == nullptr)
+        if (default_value != nullptr)
+        {
+            result = default_value;
+        }
+        else if (!found)
         {
             char str[50];
             snprintf(str, sizeof(str), "Unknown Cliloc #%i", id);
             result = str;
-        }
-        else
-        {
-            result = default_value;
         }
     }
     return CONVERT_CASE(toCamelCase, result);
