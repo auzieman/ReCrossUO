@@ -35,6 +35,8 @@
 #include "../Managers/MouseManager.h"
 #include "../Managers/AnimationManager.h"
 #include "../Managers/GumpManager.h"
+#include "../Gumps/GumpHotbar.h"
+#include "../Gumps/GumpChatWindow.h"
 #include "../Managers/FontsManager.h"
 #include "../Managers/ClilocManager.h"
 #include "../Managers/MacroManager.h"
@@ -98,6 +100,8 @@ CGameScreen::CGameScreen()
 
 CGameScreen::~CGameScreen()
 = default;
+
+static constexpr int INTERIOR_HIDE_ALPHA_STEP = 64;
 
 void CGameScreen::Init()
 {
@@ -740,7 +744,7 @@ void CGameScreen::AddTileToRenderList(
                 {
                     if (m_CanProcessAlpha)
                     {
-                        aphaChanged = obj->ProcessAlpha(0);
+                        aphaChanged = obj->ProcessAlpha(0, INTERIOR_HIDE_ALPHA_STEP);
                     }
                     else
                     {
@@ -812,7 +816,7 @@ void CGameScreen::AddTileToRenderList(
             {
                 if (m_CanProcessAlpha)
                 {
-                    aphaChanged = obj->ProcessAlpha(0);
+                    aphaChanged = obj->ProcessAlpha(0, INTERIOR_HIDE_ALPHA_STEP);
                 }
                 else
                 {
@@ -1456,6 +1460,7 @@ void CGameScreen::DrawGameWindow(bool render)
         // quads drawn just before) would fail the test
         RenderAdd_SetDepth(
             g_renderCmdList, DepthStateCmd{ DepthFunc::DepthFunc_LessOrEqual });
+        RenderAdd_HoldWorldBlend(g_renderCmdList, true);
         // the depth buffer was cleared with the frame, but overlays drawn
         // before this point (death screen) may have written stale values
         RenderAdd_ClearRT(g_renderCmdList, ClearRTCmd{ ClearRT::ClearRT_Depth });
@@ -1650,6 +1655,7 @@ void CGameScreen::DrawGameWindow(bool render)
             }
         }
 
+        RenderAdd_HoldWorldBlend(g_renderCmdList, false);
         RenderAdd_DisableDepth(g_renderCmdList);
         //UnuseShader();
         for (int i = 0; i < m_ObjectHandlesCount; i++)
@@ -2934,6 +2940,23 @@ void CGameScreen::OnKeyDown(const KeyEvent &ev)
         return;
     }
 
+    // hotbar key bindings (and a slot waiting for its binding) come before
+    // console input and client macros; typing into a chat line is left alone
+    {
+        const auto hotbarMods = SDL_GetModState();
+        const bool chatting = g_EntryPointer == &g_GameConsole && g_GameConsole.Length() > 0;
+        if (!chatting &&
+            CGumpHotbar::HandleKey(
+                (uint32_t)key,
+                (hotbarMods & SDL_KMOD_ALT) != 0,
+                (hotbarMods & SDL_KMOD_CTRL) != 0,
+                (hotbarMods & SDL_KMOD_SHIFT) != 0,
+                ev.repeat))
+        {
+            return;
+        }
+    }
+
     if (g_EntryPointer == &g_GameConsole)
     {
         g_EntryPointer->OnKey(nullptr, key);
@@ -2945,6 +2968,11 @@ void CGameScreen::OnKeyDown(const KeyEvent &ev)
         case KEY_RETURN:
         case KEY_RETURN2:
         {
+            // Enter on an empty console: type in the chat window instead
+            if (CGumpChatWindow::TakeFocusFromConsole())
+            {
+                break;
+            }
             if (g_EntryPointer != nullptr)
             {
                 if (g_EntryPointer == &g_GameConsole)

@@ -24,6 +24,9 @@ namespace xuoassist {
 // the assistant was initialized.
 void AssistantUI_Draw(bool *open, uint32_t sessionStartTicks);
 
+// Brings the Macros tab forward on the next draw (hotbar "New macro").
+void AssistantUI_RequestMacrosTab();
+
 // Lifecycle extensions called by AssistantWindow.cpp: install the UI events
 // consumer (journal pane feed), run the per-frame logic that must continue
 // while the window is hidden (auto-reconnect countdown), and flush pending

@@ -479,6 +479,13 @@ void AssistantUI_ClearOptionsDirty()
     s_OptionsDirty = false;
 }
 
+static bool s_RequestMacrosTab = false;
+
+void AssistantUI_RequestMacrosTab()
+{
+    s_RequestMacrosTab = true;
+}
+
 // --- the shell -------------------------------------------------------------------
 
 void AssistantUI_Draw(bool *open, uint32_t sessionStartTicks)
@@ -565,9 +572,13 @@ void AssistantUI_Draw(bool *open, uint32_t sessionStartTicks)
 
     if (ImGui::BeginTabBar("##main_tabs", ImGuiTabBarFlags_None))
     {
+        const bool selectMacros = s_RequestMacrosTab;
+        s_RequestMacrosTab = false;
         for (int i = 0; i < int(sizeof(MAIN_TABS) / sizeof(MAIN_TABS[0])); i++)
         {
-            if (!ImGui::BeginTabItem(MAIN_TABS[i]))
+            const ImGuiTabItemFlags tabFlags =
+                (selectMacros && i == MT_MACROS) ? ImGuiTabItemFlags_SetSelected : 0;
+            if (!ImGui::BeginTabItem(MAIN_TABS[i], nullptr, tabFlags))
             {
                 continue;
             }

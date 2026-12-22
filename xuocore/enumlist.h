@@ -359,7 +359,9 @@ enum GUMP_TYPE
     GT_PROPERTY_ICON,
     GT_RESOURCETRACKER,
     GT_RACE_CHANGE,
-    GT_CHAT_CHOOSE_NAME
+    GT_CHAT_CHOOSE_NAME,
+    GT_HOTBAR, // EC-style action slot bar
+    GT_CHAT_WINDOW, // tabbed chat window
 };
 
 // Chat conference: client -> server commands (0xB3 body)

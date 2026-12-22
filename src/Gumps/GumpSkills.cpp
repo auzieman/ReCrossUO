@@ -4,6 +4,7 @@
 #include "GumpSkills.h"
 #include "Config.h"
 #include "GumpSkill.h"
+#include "GumpHotbar.h"
 #include "../CrossUO.h"
 #include "../ToolTip.h"
 #include "../SkillGroup.h"
@@ -627,14 +628,20 @@ void CGumpSkills::OnLeftMouseButtonUp()
             {
                 m_DragSkill->RemoveMark = true;
             }
+            else
+            {
+                CGumpHotbar::AbsorbIcon(m_DragSkill);
+            }
             m_DragSkill = nullptr;
         }
         else if (g_SelectedObject.Gump != this)
         {
             CPoint2Di pos = g_MouseManager.Position;
 
-            g_GumpManager.AddGump(
-                new CGumpSkill(g_PressedObject.LeftSerial - ID_GS_SKILL, pos.X - 70, pos.Y - 10));
+            auto *skill =
+                new CGumpSkill(g_PressedObject.LeftSerial - ID_GS_SKILL, pos.X - 70, pos.Y - 10);
+            g_GumpManager.AddGump(skill);
+            CGumpHotbar::AbsorbIcon(skill);
         }
     }
 }

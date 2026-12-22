@@ -8,6 +8,9 @@
 namespace xuoassist {
 
 void TabMacros_Draw();
+// Hotbar "New macro": appends a fresh macro, selects it in the Macros tab
+// and asks the shell to bring that tab forward; returns its index.
+int TabMacros_NewMacroFocused();
 
 } // namespace xuoassist
 

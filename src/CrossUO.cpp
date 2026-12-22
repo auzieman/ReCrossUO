@@ -126,6 +126,8 @@
 #include "Gumps/GumpBulletinBoardItem.h"
 #include "Gumps/GumpCombatBook.h"
 #include "Gumps/GumpChat.h"
+#include "Gumps/GumpChatWindow.h"
+#include "ChatLog.h"
 #include "Gumps/GumpChatChooseName.h"
 #include "Gumps/GumpConsoleType.h"
 #include "Gumps/GumpContainer.h"
@@ -4837,6 +4839,35 @@ void CGame::DrawStaticArtTransparent(uint16_t id, uint16_t color, int x, int y, 
         }
         RenderAdd_SetDrawMode(g_renderCmdList, SetDrawModeCmd{uniformValue});
         assert(spr->Texture != nullptr);
+#if defined(USE_GL3) || defined(USE_GLES)
+        // same array placement as DrawStaticArt: the circle-of-transparency
+        // candidates are most of the statics around the player, drawing them
+        // from their own textures split every sprite batch
+        if (spr->Texture->Texture != RENDER_TEXTUREHANDLE_INVALID &&
+            spr->Texture->ArtArrayPlace() >= 0)
+        {
+            auto cmd = DrawQuadCmd{ Render_ArtArrayTexture(),
+                                    x - g_Index.m_Static[id].Width,
+                                    y - g_Index.m_Static[id].Height,
+                                    spr->Texture->Width,
+                                    spr->Texture->Height,
+                                    spr->Texture->ArtU,
+                                    spr->Texture->ArtV,
+                                    { 1.f, 1.f, 1.f, 0.25f } };
+            cmd.layer = float(spr->Texture->ArrayLayer);
+            RenderAdd_SetBlend(
+                g_renderCmdList,
+                BlendStateCmd{ BlendFactor::BlendFactor_SrcAlpha,
+                               BlendFactor::BlendFactor_OneMinusSrcAlpha });
+            const int baseMode = Render_GetCurrentDrawMode();
+            RenderAdd_SetDrawMode(
+                g_renderCmdList, SetDrawModeCmd{ baseMode + SDM_CHECKTRANS_BASE });
+            RenderAdd_DrawQuad(g_renderCmdList, cmd);
+            RenderAdd_SetDrawMode(g_renderCmdList, SetDrawModeCmd{ baseMode });
+            RenderAdd_DisableBlend(g_renderCmdList);
+            return;
+        }
+#endif
         spr->Texture->DrawTransparent(
             x - g_Index.m_Static[id].Width, y - g_Index.m_Static[id].Height);
     }
@@ -5208,6 +5239,7 @@ void CGame::CreateTextMessage(
     const astr_t &text,
     CRenderWorldObject *clientObj)
 {
+    g_ChatLog.Capture(type, (uint32_t)serial, color, wstr_from(text));
     CTextData *td = new CTextData();
     td->Unicode = false;
     td->Font = font;
@@ -5352,6 +5384,7 @@ void CGame::CreateUnicodeTextMessage(
     const wstr_t &text,
     CRenderWorldObject *clientObj)
 {
+    g_ChatLog.Capture(type, (uint32_t)serial, color, text);
     CTextData *td = new CTextData();
     td->Unicode = true;
     td->Font = font;
@@ -6111,6 +6144,26 @@ void CGame::OpenChat()
     {
         case CS_ENABLED:
         {
+            // the tabbed chat window replaces the classic conference gump (the
+            // chat test harness still drives the classic one)
+            if (getenv("XUO_CHAT_TEST") == nullptr)
+            {
+                CGumpChatWindow *window = CGumpChatWindow::Find();
+                if (window == nullptr)
+                {
+                    window = new CGumpChatWindow(
+                        (short)g_ConfigManager.GameWindowX,
+                        (short)(g_ConfigManager.GameWindowY + g_ConfigManager.GameWindowHeight - 240),
+                        CGumpChatWindow::TAB_CHANNEL);
+                    g_GumpManager.AddGump(window);
+                }
+                else
+                {
+                    window->SelectTab(CGumpChatWindow::TAB_CHANNEL);
+                    g_GumpManager.MoveToFront(window);
+                }
+                break;
+            }
             //AddGump deduplicates by type/serial and refocuses an existing one
             g_GumpManager.AddGump(new CGumpChat(150, 100));
             break;

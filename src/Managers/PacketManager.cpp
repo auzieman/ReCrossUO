@@ -56,6 +56,7 @@
 #include "../Point.h"
 #include "../Config.h"
 #include "../CrossUO.h"
+#include "../ChatLog.h"
 #include "../CityList.h"
 #include "../ToolTip.h"
 #include "../Target.h"
@@ -2925,6 +2926,7 @@ static void DisplayConferenceSpeech(const astr_t &username, astr_t text)
     {
         char buf[256];
         snprintf(buf, sizeof(buf), "%s: %s", speaker.c_str(), text.c_str());
+        g_ChatLog.Route(CLC_CHANNEL, speaker, wstr_from(text));
         g_Game.CreateTextMessage(TT_SYSTEM, 0, 3, 0x0256, buf);
     }
 }
@@ -4359,6 +4361,10 @@ void CPacketManager::DisplayTalkTextA(
     }
 
     Info(Network, "%s: %s", name.c_str(), text.c_str());
+    if (obj != nullptr && ((SPEECH_TYPE)type == ST_SYSTEM || str_lower(name) == "system"))
+    {
+        g_ChatLog.Route(CLC_SKIP); // "You see" / click name labels are not chat
+    }
 
     if (type == ST_BROADCAST || /*type == ST_SYSTEM ||*/ serial == 0xFFFFFFFF || serial == 0u ||
         (str_lower(name) == "system" && obj == nullptr))
@@ -4414,13 +4420,20 @@ void CPacketManager::DisplayTalkTextW(
     {
         type = ST_BROADCAST;
         color = g_ConfigManager.GuildMessageColor;
+        g_ChatLog.Route(CLC_GUILD, name, text);
         text = L"[Guild][" + wstr_from(name) + L"]: " + text;
     }
     else if ((SPEECH_TYPE)type == ST_ALLIANCE_CHAT)
     {
         type = ST_BROADCAST;
         color = g_ConfigManager.AllianceMessageColor;
+        g_ChatLog.Route(CLC_GUILD, name, L"[Alliance] " + text);
         text = L"[Alliance][" + wstr_from(name) + L"]: " + text;
+    }
+    else if (
+        obj != nullptr && ((SPEECH_TYPE)type == ST_SYSTEM || str_lower(name) == "system"))
+    {
+        g_ChatLog.Route(CLC_SKIP); // "You see" / click name labels are not chat
     }
 
     if (type == ST_BROADCAST /*|| type == ST_SYSTEM*/ || serial == 0xFFFFFFFF || (serial == 0u) ||

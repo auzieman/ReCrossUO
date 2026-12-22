@@ -8,6 +8,7 @@
 #define LOGGER_MODULE Assistant
 
 #include "tabmacros.h"
+#include "assistantui.h" // AssistantUI_RequestMacrosTab
 
 #if defined(XUO_ASSISTANT)
 
@@ -94,6 +95,18 @@ void save_macros()
 }
 
 } // namespace
+
+int TabMacros_NewMacroFocused()
+{
+    vector<CMacroEntry> &macros = g_AssistantConfig.Macros();
+    CMacroEntry entry;
+    entry.Name = free_macro_name();
+    macros.push_back(std::move(entry));
+    s_SelectedMacro = (int)macros.size() - 1;
+    save_macros();
+    AssistantUI_RequestMacrosTab();
+    return s_SelectedMacro;
+}
 
 void TabMacros_Draw()
 {

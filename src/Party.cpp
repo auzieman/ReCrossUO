@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2016 Hotride
 
 #include "Party.h"
+#include "ChatLog.h"
+#include "GameObjects/GameObject.h"
 #include "CrossUO.h"
 #include <common/str.h>
 #include <cstdio>
@@ -263,17 +265,32 @@ void CParty::ParsePacketData(CDataReader &reader)
             xuoassist::g_AssistantEvents->OnJournalMessage(message);
 #endif
 
+            // the speaker's name: the member list first; a sender outside it
+            // (our own echoed line, a companion in a server-side virtual
+            // party) still gets shown, named from the world
+            astr_t speaker;
             for (int i = 0; i < 10; i++)
             {
                 if (Member[i].Serial == serial)
                 {
-                    astr_t str = "[" + Member[i].GetName((int)i) + "]: " + str_from(name);
-                    g_Game.CreateTextMessage(
-                        TT_SYSTEM, serial, 3, g_ConfigManager.PartyMessageColor, str);
-
+                    speaker = Member[i].GetName((int)i);
                     break;
                 }
             }
+            if (speaker.empty() && g_World != nullptr)
+            {
+                if (CGameObject *obj = g_World->FindWorldObject(serial))
+                {
+                    speaker = obj->GetName();
+                }
+            }
+            if (speaker.empty())
+            {
+                speaker = serial == g_PlayerSerial ? astr_t("You") : astr_t("Party");
+            }
+            astr_t str = "[" + speaker + "]: " + str_from(name);
+            g_ChatLog.Route(CLC_PARTY, speaker, name);
+            g_Game.CreateTextMessage(TT_SYSTEM, serial, 3, g_ConfigManager.PartyMessageColor, str);
 
             break;
         }

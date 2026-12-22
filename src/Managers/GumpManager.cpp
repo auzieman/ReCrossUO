@@ -49,6 +49,8 @@
 #include "../Gumps/GumpOptions.h"
 #include "../Gumps/GumpMenu.h"
 #include "../Gumps/GumpGeneric.h"
+#include "../Gumps/GumpHotbar.h"
+#include "../Gumps/GumpChatWindow.h"
 #include "../Network/Packets.h"
 #include "../Utility/PerfMarker.h"
 #include "xuocore/enumlist.h"
@@ -806,6 +808,16 @@ bool CGumpManager::OnLeftMouseButtonUp(bool blocked)
         return false;
     }
 
+    // an item released over a hotbar slot is assigned there (and put back),
+    // whichever gump it was dragged out of
+    if (g_ObjectInHand.Enabled && g_SelectedObject.Gump != nullptr &&
+        g_SelectedObject.Gump->GumpType == GT_HOTBAR)
+    {
+        g_SelectedObject.Gump->OnLeftMouseButtonUp();
+        RemoveMarked();
+        return true;
+    }
+
     for (CGump *gump = (CGump *)m_Items; gump != nullptr; gump = (CGump *)gump->m_Next)
     {
         if (g_PressedObject.LeftGump == gump && !gump->NoProcess)
@@ -876,6 +888,15 @@ bool CGumpManager::OnLeftMouseButtonUp(bool blocked)
                             }
                         }
                     }
+                }
+                else if (
+                    (gump->GumpType == GT_SPELL || gump->GumpType == GT_SKILL ||
+                     gump->GumpType == GT_ABILITY) &&
+                    !(gump->GumpType == GT_SPELL && ((CGumpSpell *)gump)->InGroup()) &&
+                    !(gump->GumpType == GT_SKILL && ((CGumpSkill *)gump)->InGroup()) &&
+                    (offset.X != 0 || offset.Y != 0) && CGumpHotbar::AbsorbIcon(gump))
+                {
+                    // taken into a hotbar slot, the icon gump is removed
                 }
                 else if (gump->GumpType == GT_SPELL)
                 {
@@ -1058,6 +1079,15 @@ void CGumpManager::OnRightMouseButtonUp(bool blocked)
 {
     if (g_SelectedObject.Object != nullptr && g_SelectedObject.Object->IsText())
     {
+        return;
+    }
+
+    // right click on a hotbar opens its slot picker instead of closing it
+    if (g_PressedObject.RightGump != nullptr && g_PressedObject.RightGump->GumpType == GT_HOTBAR &&
+        g_SelectedObject.Gump == g_PressedObject.RightGump)
+    {
+        g_PressedObject.RightGump->OnRightMouseButtonUp();
+        RemoveMarked();
         return;
     }
 
@@ -1325,6 +1355,7 @@ bool CGumpManager::OnKeyDown(const KeyEvent &ev, bool blocked)
                 case GT_GENERIC:
                 case GT_BOOK:
                 case GT_CHAT:
+                case GT_CHAT_WINDOW:
                 {
                     gump->OnKeyDown(ev);
                     result = true;
@@ -1363,6 +1394,8 @@ void CGumpManager::Load(const fs_path &path)
     bool bufficonWindowFound = false;
     bool minimizedConsoleType = false;
     bool showFullTextConsoleType = false;
+    bool hotbarFound = false;
+    bool chatWindowFound = false;
 
     if (fs_path_exists(path))
     {
@@ -1523,6 +1556,26 @@ void CGumpManager::Load(const fs_path &path)
                     case GT_RACIAL_ABILITY:
                     {
                         gump = new CGumpRacialAbility(TextToUInt(extra(7)), gumpX, gumpY);
+                        break;
+                    }
+                    case GT_HOTBAR:
+                    {
+                        auto *bar = new CGumpHotbar(TextToUInt(extra(7)), gumpX, gumpY);
+                        bar->LoadFields(fields, 7);
+                        gump = bar;
+                        hotbarFound = true;
+                        break;
+                    }
+                    case GT_CHAT_WINDOW:
+                    {
+                        if (chatWindowFound)
+                        {
+                            break;
+                        }
+                        auto *window = new CGumpChatWindow(gumpX, gumpY);
+                        window->LoadFields(fields, 7);
+                        gump = window;
+                        chatWindowFound = true;
                         break;
                     }
                     default:
@@ -1722,6 +1775,20 @@ void CGumpManager::Load(const fs_path &path)
         AddGump(mbg);
     }
 
+    if (!chatWindowFound)
+    {
+        const int y = g_ConfigManager.GameWindowY + g_ConfigManager.GameWindowHeight - 240;
+        AddGump(new CGumpChatWindow(
+            (short)g_ConfigManager.GameWindowX, (short)(y > 0 ? y : 0)));
+    }
+
+    if (!hotbarFound)
+    {
+        const int x = g_ConfigManager.GameWindowX + 20;
+        const int y = g_ConfigManager.GameWindowY + g_ConfigManager.GameWindowHeight - 70;
+        AddGump(new CGumpHotbar(1, (short)x, (short)(y > 0 ? y : 0)));
+    }
+
     if (!bufficonWindowFound)
     {
         CSize windowSize = g_GameWindow.GetSize();
@@ -1843,6 +1910,34 @@ void CGumpManager::Save(TextFileWriter &writer)
                 }
 
                 writer.WriteRaw(line);
+                break;
+            }
+            case GT_CHAT_WINDOW:
+            {
+                writer.WriteRaw(
+                    GumpBaseLine(
+                        gump->GumpType,
+                        gump->GetX(),
+                        gump->GetY(),
+                        false,
+                        gump->MinimizedX,
+                        gump->MinimizedY,
+                        gump->LockMoving) +
+                    "," + ((CGumpChatWindow *)gump)->SaveFields());
+                break;
+            }
+            case GT_HOTBAR:
+            {
+                writer.WriteRaw(
+                    GumpBaseLine(
+                        gump->GumpType,
+                        gump->GetX(),
+                        gump->GetY(),
+                        false,
+                        gump->MinimizedX,
+                        gump->MinimizedY,
+                        gump->LockMoving) +
+                    "," + ((CGumpHotbar *)gump)->SaveFields());
                 break;
             }
             case GT_CONTAINER:

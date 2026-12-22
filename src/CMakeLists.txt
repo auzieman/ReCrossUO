@@ -99,6 +99,7 @@ set(gumps_src
   Gumps/GumpBulletinBoard.cpp
   Gumps/GumpBulletinBoardItem.cpp
   Gumps/GumpChat.cpp
+  Gumps/GumpChatWindow.cpp
   Gumps/GumpChatChooseName.cpp
   Gumps/GumpCombatBook.cpp
   Gumps/GumpConsoleType.cpp
@@ -141,6 +142,7 @@ set(gumps_src
   Gumps/GumpSelectColor.cpp
   Gumps/GumpSelectFont.cpp
   Gumps/GumpShop.cpp
+  Gumps/GumpHotbar.cpp
   Gumps/GumpSkill.cpp
   Gumps/GumpSkills.cpp
   Gumps/GumpSpellbook.cpp
@@ -248,6 +250,7 @@ set(crossuo_src
   Macro.cpp
   Multi.cpp
   MultiMap.cpp
+  ChatLog.cpp
   CrossUO.cpp
   GameWindow.cpp
   Party.cpp
