@@ -65,7 +65,9 @@ RenderBatchKey MakeKey(RenderState *state, texture_handle_t texture)
 {
     RenderBatchKey key = {}; // zero-init: keeps memcmp padding-stable
     key.texture = texture;
-    key.drawMode = state->currentDrawMode;
+    // the circle-of-transparency check (drawMode + 100) rides per vertex
+    // (BatchCheckTrans), so it must not split batches: key on the base mode
+    key.drawMode = state->currentDrawMode % 100;
     key.paletteVersion = state->paletteVersion;
     key.circleTrans[0] = state->circleTrans[0];
     key.circleTrans[1] = state->circleTrans[1];
@@ -95,7 +97,8 @@ static void AppendStripQuad(
     const float *verts4,
     const float *uv4,
     float layer,
-    float depth)
+    float depth,
+    bool checkTrans)
 {
     if (s_quadCount >= MAX_BATCH_QUADS)
     {
@@ -114,7 +117,9 @@ static void AppendStripQuad(
         out[i].col = col;
         out[i].normal[0] = 0.0f;
         out[i].normal[1] = 0.0f;
-        out[i].normal[2] = 1.0f;
+        // 2D quads never read their normal: z = -1 marks a sprite the
+        // shader may fade inside the circle of transparency
+        out[i].normal[2] = checkTrans ? -1.0f : 1.0f;
         out[i].layer = layer;
     }
     if (layer < s_layerMin)
@@ -154,10 +159,7 @@ void RenderBatch_AddQuad(RenderState *state, const DrawQuadCmd &cmd)
     }
 
     const auto &colRef = RenderState_ResolveColor(cmd.color, state);
-    const uint32_t col =
-        (((uint32_t)(colRef[0] * 255) << 0) | ((uint32_t)(colRef[1] * 255) << 8) |
-         ((uint32_t)(colRef[2] * 255) << 16) |
-         ((uint32_t)(colRef[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(colRef);
 
     // clang-format off
     const float uvs[8] = {
@@ -192,7 +194,8 @@ void RenderBatch_AddQuad(RenderState *state, const DrawQuadCmd &cmd)
         cmd.mirrored ? vMirrored : v,
         uvs,
         cmd.layer,
-        cmd.depth);
+        cmd.depth,
+        state->currentDrawMode >= 100);
 }
 
 void RenderBatch_AddUntexturedQuad(RenderState *state, const DrawUntexturedQuadCmd &cmd)
@@ -206,9 +209,7 @@ void RenderBatch_AddUntexturedQuad(RenderState *state, const DrawUntexturedQuadC
     s_pending = true;
 
     const auto &colRef = RenderState_ResolveColor(cmd.color, state);
-    const uint32_t col =
-        (uint32_t(colRef[0] * 255.f) | (uint32_t(colRef[1] * 255.f) << 8) |
-         (uint32_t(colRef[2] * 255.f) << 16) | (uint32_t(colRef[3] * 255.f) << 24));
+    const uint32_t col = Render_PackVertexColor(colRef);
 
     // clang-format off
     const float zeroUVs[8] = { 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f };
@@ -232,7 +233,8 @@ void RenderBatch_AddUntexturedQuad(RenderState *state, const DrawUntexturedQuadC
         v,
         zeroUVs,
         -1.0f,
-        0.0f);
+        0.0f,
+        state->currentDrawMode >= 100);
 }
 
 void RenderBatch_AddLandTile(RenderState *state, const DrawLandTileCmd &cmd)
@@ -253,11 +255,7 @@ void RenderBatch_AddLandTile(RenderState *state, const DrawLandTileCmd &cmd)
         return;
     }
 
-    const uint32_t col =
-        (((uint32_t)(state->color[0] * 255) << 0) |
-        ((uint32_t)(state->color[1] * 255) << 8) |
-        ((uint32_t)(state->color[2] * 255) << 16) |
-        ((uint32_t)(state->color[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(state->color);
 
     const float tx = state->modelTranslation[0] + cmd.x - 22.0f;
     const float ty = state->modelTranslation[1] + cmd.y - 22.0f;
@@ -325,7 +323,7 @@ void RenderBatch_OnCommand(RenderState *state, RenderCommandType type, const voi
         case RenderCommandType::Cmd_SetDrawMode:
         {
             auto drawMode = ((const SetDrawModeCmd *)cmd)->drawMode;
-            if (drawMode != s_key.drawMode)
+            if ((drawMode % 100) != s_key.drawMode)
             {
                 RenderBatch_Flush(state);
             }
@@ -514,6 +512,15 @@ void RenderBatch_Flush(RenderState *state)
         RenderState_SetTexture(state, TextureType::TextureType_Texture2D, s_key.texture);
     }
 
+    // the batch mixes checktrans and plain sprites of one base mode (the
+    // per-vertex flag tells them apart): draw it with the base mode and put
+    // the live mode back for whatever the command stream draws next
+    const int liveDrawMode = state->currentDrawMode;
+    if (liveDrawMode != s_key.drawMode)
+    {
+        RenderState_SetDrawMode(state, s_key.drawMode);
+    }
+
     // vertex positions are baked with the model translation at add time
     const glm::mat4 model(1.0f);
     RenderState_SetupCachedState(state, model);
@@ -546,6 +553,11 @@ void RenderBatch_Flush(RenderState *state)
 
         g_frameStats.batchFlushes++;
         g_frameStats.batchedQuads += s_quadCount;
+    }
+
+    if (liveDrawMode != s_key.drawMode)
+    {
+        RenderState_SetDrawMode(state, liveDrawMode);
     }
 
     s_quadCount = 0;

@@ -50,7 +50,7 @@ CRenderWorldObject::~CRenderWorldObject()
     }
 }
 
-bool CRenderWorldObject::ProcessAlpha(int maxAlpha)
+bool CRenderWorldObject::ProcessAlpha(int maxAlpha, int step)
 {
     if (!g_ConfigManager.RemoveOrCreateObjectsWithBlending)
     {
@@ -64,7 +64,7 @@ bool CRenderWorldObject::ProcessAlpha(int maxAlpha)
 
     if (alpha > maxAlpha)
     {
-        alpha -= ALPHA_STEP;
+        alpha -= step;
 
         if (alpha < maxAlpha)
         {
@@ -75,7 +75,7 @@ bool CRenderWorldObject::ProcessAlpha(int maxAlpha)
     }
     else if (alpha < maxAlpha)
     {
-        alpha += ALPHA_STEP;
+        alpha += step;
 
         if (alpha > maxAlpha)
         {

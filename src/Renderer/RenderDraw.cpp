@@ -139,11 +139,7 @@ bool RenderDraw_DrawQuad(const DrawQuadCmd &cmd, RenderState *state)
     // clang-format on
     const auto &vb = cmd.mirrored ? v_mirrored : v;
     const auto &colRef = RenderState_ResolveColor(cmd.color, state);
-    const uint32_t col =
-        (((uint32_t)(colRef[0] * 255) << 0) |
-         ((uint32_t)(colRef[1] * 255) << 8) |
-         ((uint32_t)(colRef[2] * 255) << 16) |
-         ((uint32_t)(colRef[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(colRef);
 
     const GenericVertex data[] = {
         { { vb[0], vb[1] }, cmd.depth, { uv[0], uv[1] }, col, NORMAL_IDENTITY, cmd.layer },
@@ -203,11 +199,7 @@ bool RenderDraw_DrawRotatedQuad(const DrawRotatedQuadCmd &cmd, RenderState *stat
     // clang-format on
     const auto &vb = cmd.mirrored ? v_mirrored : v;
     const auto &colRef = RenderState_ResolveColor(cmd.color, state);
-    const uint32_t col =
-        (((uint32_t)(colRef[0] * 255) << 0) |
-         ((uint32_t)(colRef[1] * 255) << 8) |
-         ((uint32_t)(colRef[2] * 255) << 16) |
-         ((uint32_t)(colRef[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(colRef);
 
     const GenericVertex data[] = {
         { { vb[0], vb[1] }, cmd.depth, { uv[0], uv[1] }, col, NORMAL_IDENTITY, NO_LAYER },
@@ -249,11 +241,7 @@ bool RenderDraw_DrawCharacterSitting(const DrawCharacterSittingCmd &cmd, RenderS
     GenericVertex vertices[10]; // Max 10 vertices for 3 segments
     int vertexCount = 0;
     // Use actual color from state instead of hardcoded white
-    const uint32_t col =
-        (((uint32_t)(state->color[0] * 255) << 0) |
-         ((uint32_t)(state->color[1] * 255) << 8) |
-         ((uint32_t)(state->color[2] * 255) << 16) |
-         ((uint32_t)(state->color[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(state->color);
 
     if (cmd.mirror)
     {
@@ -348,11 +336,7 @@ bool RenderDraw_DrawLandTile(const DrawLandTileCmd &cmd, RenderState *state)
     const auto &rc = cmd.rect;
 
     // Build vertex data for land tile (triangle strip)
-    const uint32_t col =
-        (((uint32_t)(state->color[0] * 255) << 0) |
-        ((uint32_t)(state->color[1] * 255) << 8) |
-        ((uint32_t)(state->color[2] * 255) << 16) |
-        ((uint32_t)(state->color[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(state->color);
 
     GenericVertex vertices[4] = {
         // Vertex 0: Bottom-left
@@ -442,11 +426,7 @@ bool RenderDraw_DrawShadow(const DrawShadowCmd &cmd, RenderState *state)
     const auto translateY = GLfloat(cmd.y + height * 0.75);
     const float ratio = height / width;
     // Use actual color from state
-    const uint32_t col =
-        (((uint32_t)(state->color[0] * 255) << 0) |
-         ((uint32_t)(state->color[1] * 255) << 8) |
-         ((uint32_t)(state->color[2] * 255) << 16) |
-         ((uint32_t)(state->color[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(state->color);
     GenericVertex data[4];
 
     if (cmd.mirror)
@@ -508,11 +488,7 @@ bool RenderDraw_DrawCircle(const DrawCircleCmd &cmd, RenderState *state)
     const int segments = 361; // 0 to 360 degrees
     GenericVertex vertices[segments + 1];
     // Use actual color from state instead of hardcoded white
-    const uint32_t centerColor =
-        (((uint32_t)(state->color[0] * 255) << 0) |
-         ((uint32_t)(state->color[1] * 255) << 8) |
-         ((uint32_t)(state->color[2] * 255) << 16) |
-         ((uint32_t)(state->color[3] * 255) << 24));
+    const uint32_t centerColor = Render_PackVertexColor(state->color);
     // Edge color: black if gradient mode is on, otherwise use state color
     const uint32_t edgeColor = cmd.gradientMode != 0 ? 0x00000000 : centerColor;
 
@@ -546,11 +522,7 @@ bool RenderDraw_DrawUntexturedQuad(const DrawUntexturedQuadCmd &cmd, RenderState
 {
     ScopedPerfMarker(__FUNCTION__);
     const auto &colRef = RenderState_ResolveColor(cmd.color, state);
-    const uint32_t col =
-        (uint32_t(colRef[0] * 255.f) |
-         (uint32_t(colRef[1] * 255.f) << 8) |
-         (uint32_t(colRef[2] * 255.f) << 16) |
-         (uint32_t(colRef[3] * 255.f) << 24));
+    const uint32_t col = Render_PackVertexColor(colRef);
 
     const GenericVertex data[] = {
         { { 0.0f, float(cmd.height) }, 0.0f, { 0.0f, 0.0f }, col, NORMAL_IDENTITY, NO_LAYER },
@@ -588,11 +560,7 @@ bool RenderDraw_DrawLine(const DrawLineCmd &cmd, RenderState *state)
         BlendEquation::BlendEquation_Add);
 
     const auto &colRef = RenderState_ResolveColor(cmd.color, state);
-    const uint32_t col =
-        (((uint32_t)(colRef[0] * 255) << 0) |
-         ((uint32_t)(colRef[1] * 255) << 8) |
-         ((uint32_t)(colRef[2] * 255) << 16) |
-         ((uint32_t)(colRef[3] * 255) << 24));
+    const uint32_t col = Render_PackVertexColor(colRef);
 
     const GenericVertex data[] = {
         { { float(cmd.x0), float(cmd.y0) }, 0.0f, { 0.0f, 0.0f }, col, NORMAL_IDENTITY, NO_LAYER },

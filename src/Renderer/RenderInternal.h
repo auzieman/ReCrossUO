@@ -43,6 +43,24 @@ inline const float4 &RenderState_ResolveColor(const float4 &cmdColor, const Rend
     return (cmdColor != g_ColorInvalid) ? cmdColor : state->color;
 }
 
+// GenericVertex::col is fed to GL as 4 normalized unsigned bytes read in
+// memory order (R, G, B, A), so the packed word must put R in the lowest
+// address: R in the low byte on little-endian, in the high byte on
+// big-endian. Packing R|G<<8|B<<16|A<<24 everywhere makes a BE GPU read
+// A,B,G,R (opaque dark grey 0xFF282828 comes out as translucent red).
+inline uint32_t Render_PackVertexColor(const float4 &c)
+{
+    const uint32_t r = uint32_t(c[0] * 255.f);
+    const uint32_t g = uint32_t(c[1] * 255.f);
+    const uint32_t b = uint32_t(c[2] * 255.f);
+    const uint32_t a = uint32_t(c[3] * 255.f);
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+    return (r << 24) | (g << 16) | (b << 8) | a;
+#else
+    return r | (g << 8) | (b << 16) | (a << 24);
+#endif
+}
+
 // External variable declarations for shared renderer state
 extern bool g_rendererDebugForceStateReset;
 extern uint32_t g_drawVAO;

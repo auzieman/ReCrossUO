@@ -202,8 +202,39 @@ bool RenderAdd_SetBlend(RenderCmdList *cmdList, const BlendStateCmd &cmd)
     return true;
 }
 
+// world pass blend hold: the world draws with standard alpha blending on for
+// the whole pass (opaque UO art is unchanged by it: its alpha is 0 or 1, and
+// 0 is alpha tested away), so the per-object "blend on / draw / blend off"
+// pairs around fading sprites stop splitting the sprite batches; a disable
+// inside the pass goes back to the standard blend instead
+static bool s_worldBlendHeld = false;
+
+void RenderAdd_HoldWorldBlend(RenderCmdList *cmdList, bool hold)
+{
+    if (hold)
+    {
+        RenderAdd_SetBlend(
+            cmdList,
+            BlendStateCmd{ BlendFactor::BlendFactor_SrcAlpha,
+                           BlendFactor::BlendFactor_OneMinusSrcAlpha });
+        s_worldBlendHeld = true;
+    }
+    else
+    {
+        s_worldBlendHeld = false;
+        RenderAdd_DisableBlend(cmdList);
+    }
+}
+
 bool RenderAdd_DisableBlend(RenderCmdList *cmdList)
 {
+    if (s_worldBlendHeld)
+    {
+        return RenderAdd_SetBlend(
+            cmdList,
+            BlendStateCmd{ BlendFactor::BlendFactor_SrcAlpha,
+                           BlendFactor::BlendFactor_OneMinusSrcAlpha });
+    }
     DisableBlendStateCmd cmd;
     auto ret = Render_AppendCmdType(cmdList, cmd._type, &cmd, sizeof(cmd));
     if (!cmdList->immediateMode)

@@ -106,6 +106,8 @@ bool RenderAdd_DisableAlphaTest(RenderCmdList *cmdList);
 bool RenderAdd_SetDrawMode(RenderCmdList *cmdList, const SetDrawModeCmd &cmd);
 bool RenderAdd_SetBlend(RenderCmdList *cmdList, const BlendStateCmd &cmd);
 bool RenderAdd_DisableBlend(RenderCmdList *cmdList);
+// keeps standard alpha blending on for the world pass (see RenderAdd.cpp)
+void RenderAdd_HoldWorldBlend(RenderCmdList *cmdList, bool hold);
 bool RenderAdd_SetStencil(RenderCmdList *cmdList, const StencilStateCmd &cmd);
 bool RenderAdd_DisableStencil(RenderCmdList *cmdList);
 bool RenderAdd_EnableStencil(RenderCmdList *cmdList);

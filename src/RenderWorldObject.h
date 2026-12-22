@@ -4,6 +4,7 @@
 #pragma once
 
 #include <xuocore/enumlist.h>
+#include "Constants.h"
 #include "RenderObject.h"
 
 struct CTextData;
@@ -38,7 +39,7 @@ public:
 
     uint8_t m_DrawTextureColor[4];
 
-    bool ProcessAlpha(int maxAlpha);
+    bool ProcessAlpha(int maxAlpha, int step = ALPHA_STEP);
     bool RemovedFromRender() const;
     virtual void AddText(CTextData *td) {}
     virtual bool TextCanBeTransparent(CRenderTextObject *text) { return false; }
