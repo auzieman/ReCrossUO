@@ -48,6 +48,14 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(powe
   string(APPEND CMAKE_CXX_STANDARD_LIBRARIES " -latomic")
 endif()
 
+# The client (like the original Windows one) treats plain char as signed: Z
+# heights are char throughout (tz = (char)land->Serial, ...). PowerPC and ARM
+# default to unsigned char, which turns every negative Z into 129..255 and
+# stretches land/objects up the screen. No-op on x86.
+if(NOT MSVC)
+  add_compile_options(-fsigned-char)
+endif()
+
 list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/CMake)
 
 # Enable folders for IDE
