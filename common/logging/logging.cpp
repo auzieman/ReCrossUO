@@ -8,6 +8,7 @@
 #include <ctype.h>
 #include <assert.h>
 #include <stdio.h>
+#include <signal.h>
 #include <cstdarg>
 
 // loguru lib
@@ -43,6 +44,14 @@ void LogInit(int argc, char *argv[], const char *filename, int verbosity)
 {
     loguru::g_stderr_verbosity = verbosity;
     loguru::init(argc, argv);
+#if !defined(_WIN32)
+    // loguru treats SIGTERM/SIGINT as crashes (stack trace + exit), which
+    // skips the clean shutdown and loses the config and gump layout. Hand
+    // them back: SDL installs its own handlers on default dispositions and
+    // turns them into a quit event, the same path as closing the window.
+    signal(SIGTERM, SIG_DFL);
+    signal(SIGINT, SIG_DFL);
+#endif
     loguru::add_file(filename, loguru::Truncate, loguru::Verbosity_INFO);
     loguru::g_preamble_date = false;
     loguru::g_preamble_time = false;

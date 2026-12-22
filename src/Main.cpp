@@ -1460,8 +1460,6 @@ int main(int argc, char **argv)
 
     const bool isHeadless = g_cli["headless"].was_set();
 
-    MaybePromptUrlSchemeRegistration(isHeadless);
-
     if (!load_config())
     {
 #if defined(XUO_LAUNCHER_EMBEDDED)
@@ -1487,6 +1485,9 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
 #endif
     }
+
+    // after the config load: AskUrlHandler=no must be known before asking
+    MaybePromptUrlSchemeRegistration(isHeadless);
 
     if (g_cli["dump-uop"].was_set())
     {

@@ -188,6 +188,20 @@ static const uint8_t kSplashFont[95][11] = {
 };
 #endif
 
+// Desktop GL uploads TextureFormat_Unsigned_RGBA8 as GL_BGRA +
+// GL_UNSIGNED_INT_8_8_8_8: one 32-bit word per pixel in host byte order,
+// B in the top byte down to A in the low byte. Build that word from R,G,B,A
+// bytes in place - a byte rotation only matches it on little-endian hosts.
+static void RgbaToDesktopWords(uint8_t *px, size_t count)
+{
+    for (size_t i = 0; i < count; ++i, px += 4)
+    {
+        const uint32_t word =
+            (uint32_t(px[2]) << 24) | (uint32_t(px[1]) << 16) | (uint32_t(px[0]) << 8) | px[3];
+        memcpy(px, &word, sizeof(word));
+    }
+}
+
 #if !defined(XUO_EMSC)
 bool Splash_CreateSolidTexture(uint8_t r, uint8_t g, uint8_t b, texture_handle_t *out)
 {
@@ -196,11 +210,7 @@ bool Splash_CreateSolidTexture(uint8_t r, uint8_t g, uint8_t b, texture_handle_t
     {
         // desktop GL samples this format as A,R,G,B (see DecodeCoverPng) -
         // rotate one byte, or the bar colors come out channel-swapped
-        const uint8_t a = pixels[3];
-        pixels[3] = pixels[2];
-        pixels[2] = pixels[1];
-        pixels[1] = pixels[0];
-        pixels[0] = a;
+        RgbaToDesktopWords(pixels, 1);
     }
     *out = Render_CreateTexture2D(1, 1, TextureGPUFormat_RGBA4, pixels, TextureFormat_Unsigned_RGBA8);
     return *out != RENDER_TEXTUREHANDLE_INVALID;
@@ -241,18 +251,8 @@ bool DecodeCoverPng()
 
     if (!glctx_caps_get()->is_es)
     {
-        // stb yields R,G,B,A; the desktop GL layout wants A,R,G,B - a rotation
-        // by one byte, done in place
-        const size_t count = (size_t)width * (size_t)height;
-        for (size_t i = 0; i < count; ++i)
-        {
-            uint8_t *px = pixels + i * 4;
-            const uint8_t alpha = px[3];
-            px[3] = px[2];
-            px[2] = px[1];
-            px[1] = px[0];
-            px[0] = alpha;
-        }
+        // stb yields R,G,B,A bytes; the desktop GL layout wants packed words
+        RgbaToDesktopWords(pixels, (size_t)width * (size_t)height);
     }
 
     s_image.width = (uint32_t)width;
@@ -428,16 +428,7 @@ static bool Splash_RasterizeText(
     }
     if (!glctx_caps_get()->is_es)
     {
-        const size_t count = pixels.size() / 4;
-        for (size_t i = 0; i < count; ++i)
-        {
-            uint8_t *px = &pixels[i * 4];
-            const uint8_t alpha = px[3];
-            px[3] = px[2];
-            px[2] = px[1];
-            px[1] = px[0];
-            px[0] = alpha;
-        }
+        RgbaToDesktopWords(pixels.data(), pixels.size() / 4);
     }
     *out_texture = Render_CreateTexture2D(
         uint32_t(width), uint32_t(height), TextureGPUFormat_RGBA4, pixels.data(), TextureFormat_Unsigned_RGBA8);
