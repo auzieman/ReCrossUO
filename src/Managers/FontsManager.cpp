@@ -1638,10 +1638,14 @@ uint32_t CFontsManager::GetHTMLColorFromText(astr_t &str1)
     {
         if (str[0] == '#')
         {
-            char *end;
-            color = strtoul(str + 1, &end, 16);
-            uint8_t *clrBuf = (uint8_t *)&color;
-            color = (clrBuf[0] << 24) | (clrBuf[1] << 16) | (clrBuf[2] << 8) | 0xFF;
+            const uint32_t rgb = strtoul(str + 1, nullptr, 16) & 0xFFFFFFu;
+            color = ((rgb & 0x0000FFu) << 24) | ((rgb & 0x00FF00u) << 8) |
+                    ((rgb & 0xFF0000u) >> 8) | 0xFFu;
+            // The font renderer reserves all ones for the inherited color.
+            if (color == 0xFFFFFFFFu)
+            {
+                color = 0xFFFEFEFFu;
+            }
         }
         else
         {
