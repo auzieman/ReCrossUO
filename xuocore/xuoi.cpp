@@ -375,9 +375,13 @@ mft_result xuoi_product_install(mft_config &cfg, const char *product_url, const 
         }
         else if (fs_path_empty(prod.config.product_path))
         {
-            cfg.product_path =
+            // per product, and not written back into the shared cfg: the
+            // patcher product (UO.exe) runs first, and when its path leaked
+            // into cfg the game product reused the patcher's cache, read the
+            // patcher's cached base/pkg.mft (451 bytes) as its own and
+            // listed 0 files
+            prod.config.product_path =
                 fs_path_join(cfg.output_path, std::to_string(prod.timestamp), prod.launchfile);
-            prod.config.product_path = cfg.product_path;
         }
 
         fs_path prod_file = fs_path_join(prod.config.product_path, "cache");

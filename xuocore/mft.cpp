@@ -673,10 +673,15 @@ size_t mft_download_batch(mft_product &prod, const std::vector<mft_entry> &allen
         }
     }
 
+    // retry only the entries that failed, at most download_retries times: the
+    // loop condition used to be "0 < retries" (never false), so one file the
+    // CDN no longer has (404) kept the install retrying forever and the packs
+    // were never assembled
     std::vector<mft_entry> currentEntries = entries;
     std::vector<mft_entry> failedEntries;
-    for (int i = 0; 0 < prod.config.download_retries; i++)
+    for (int i = 0; i < int(prod.config.download_retries); i++)
     {
+        failedEntries.clear();
         ::remove_copy_if(
             currentEntries.begin(),
             currentEntries.end(),
@@ -693,6 +698,13 @@ size_t mft_download_batch(mft_product &prod, const std::vector<mft_entry> &allen
         }
 
         currentEntries = failedEntries;
+    }
+    for (const auto &e : currentEntries)
+    {
+        if (e.state == state_download_failed)
+        {
+            LOG_WARN("giving up on %s (%s)", e.name ? e.name : "?", e.remote_path ? e.remote_path : "");
+        }
     }
 
     return bytes;
