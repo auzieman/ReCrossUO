@@ -25,6 +25,20 @@ ReCrossUO ships no Ultima Online game data. Use the data of the shard you
 play on (for UO Forever, `tools/uof-fetch-data.py`) or your own Classic
 client install.
 
+## Tabor Linux (`tabor-linux`)
+
+This branch tracks the A1222 "Tabor" (`powerpcspe` big-endian Linux) client
+release line (`tabor-beta2.001`), including `tools/tabor-push-uo-data.sh` for
+copying a Classic client's data files to a board.
+
+## Branches and releases
+
+| Branch | Tag | Target |
+|---|---|---|
+| `main` | `linux-0.9-beta` | Linux (x86_64 and big-endian PowerPC) |
+| `tabor-linux` | `tabor-beta2.001` | A1222 "Tabor" PowerPC SPE Linux client |
+| `amigaos4` | `aos4-0.9-beta` | Native AmigaOS 4.1 port (CompositeTags renderer, Workbench icons, Installer) |
+
 ## Credits and license
 
 CrossUO is by Danny Angelo Carminati Grein and contributors, itself derived
