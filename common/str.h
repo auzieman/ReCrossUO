@@ -475,9 +475,17 @@ astr_t str_from(int64_t val)
     return std::to_string(val);
 }
 
+// integers to wide strings without std::to_wstring: that goes through
+// vswprintf, which crashes in clib4 (AmigaOS; DSI at address 4). Digits are
+// ASCII, so formatting narrow and widening is exact everywhere.
+static wstr_t wstr_widen_ascii(const astr_t &s)
+{
+    return wstr_t(s.begin(), s.end());
+}
+
 wstr_t wstr_from(int64_t val)
 {
-    return std::to_wstring(val);
+    return wstr_widen_ascii(std::to_string(val));
 }
 
 astr_t str_from(uint64_t val)
@@ -487,7 +495,7 @@ astr_t str_from(uint64_t val)
 
 wstr_t wstr_from(uint64_t val)
 {
-    return std::to_wstring(val);
+    return wstr_widen_ascii(std::to_string(val));
 }
 
 astr_t str_from(int val)
@@ -497,6 +505,6 @@ astr_t str_from(int val)
 
 wstr_t wstr_from(int val)
 {
-    return std::to_wstring(val);
+    return wstr_widen_ascii(std::to_string(val));
 }
 #endif // STR_IMPLEMENTATION

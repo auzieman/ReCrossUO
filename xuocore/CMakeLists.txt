@@ -59,6 +59,10 @@ set(XUOCORE_SRCS
   text_parser.cpp
 )
 
+if (XUO_AMIGAOS)
+  list(APPEND XUOCORE_SRCS amigaos.c amigaos_cpu.c)
+endif()
+
 add_library(${PROJECT_NAME} STATIC ${XUOCORE_SRCS} ${XUOCORE_HEADERS})
 add_dependencies(${PROJECT_NAME} ${EXTERNAL_PROJECT} ${EXTERNAL_PROJECT} ${COMMON_PROJECT})
 

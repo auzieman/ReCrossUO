@@ -27,6 +27,16 @@ void open_url(const astr_t &url)
         ShellExecuteA(0, "Open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
 }
+#elif defined(XUO_AMIGAOS)
+#include <SDL3/SDL.h>
+
+void open_url(const astr_t &url)
+{
+    if (valid_url(url))
+    {
+        SDL_OpenURL(url.c_str());
+    }
+}
 #else
 #include <cerrno>
 #include <sys/wait.h>

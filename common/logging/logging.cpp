@@ -22,6 +22,8 @@ eLogSystem g_LogEnabled = LogSystemAll;
 fatalErrorCb g_fatalErrorCb = nullptr;
 
 #define LOG_SYSTEM(id, name) LOG_DECLARE_SYSTEM(name)
+#include <vector>
+#include <cstring>
 #include "loggers.h"
 #undef LOG_SYSTEM
 
@@ -43,8 +45,28 @@ const char *log_system_name(int sys)
 void LogInit(int argc, char *argv[], const char *filename, int verbosity)
 {
     loguru::g_stderr_verbosity = verbosity;
-    loguru::init(argc, argv);
-#if !defined(_WIN32)
+#if defined(XUO_AMIGAOS) && defined(__SPE__)
+    // The SPE build misformats floating-point uptime values in clib4.
+    loguru::g_preamble_uptime = false;
+#endif
+    // loguru prints the whole command line into the log: never the password
+    // (logs get attached to bug reports; Workbench tooltypes carry one)
+    std::vector<char *> shown(argv, argv + argc);
+    static char hidden[] = "<hidden>";
+    for (int i = 1; i < argc; i++)
+    {
+        if (strcmp(argv[i - 1], "--password") == 0)
+        {
+            shown[i] = hidden;
+        }
+    }
+    shown.push_back(nullptr);
+    loguru::init(argc, shown.data());
+#if defined(XUO_AMIGAOS)
+    // AmigaOS: Ctrl-C stays ignored (Main sets SIG_IGN); the game loop polls
+    // the break signal and quits through the normal shutdown
+    signal(SIGTERM, SIG_DFL);
+#elif !defined(_WIN32)
     // loguru treats SIGTERM/SIGINT as crashes (stack trace + exit), which
     // skips the clean shutdown and loses the config and gump layout. Hand
     // them back: SDL installs its own handlers on default dispositions and

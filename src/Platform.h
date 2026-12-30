@@ -133,6 +133,10 @@ typedef SDL_Mutex *ProtectedSection;
 
 namespace Platform
 {
+#if defined(XUO_AMIGAOS)
+void DisableVolumeRequesters();
+#endif
+
 void SetLanguageFromSystemLocale();
 void OpenBrowser(const astr_t &url);
 

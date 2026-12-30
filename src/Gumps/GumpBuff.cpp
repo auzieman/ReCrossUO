@@ -158,15 +158,11 @@ void CGumpBuff::InitToolTip()
                     buff->TooltipTimer = g_Ticks + ((buff->Timer - g_Ticks) % 1000);
                     g_ToolTip.Reset();
 
-                    wchar_t buf[512];
-                    swprintf(
-                        buf,
-                        sizeof(buf),
-                        L"%s\nTimeLeft: %i seconds.",
-                        buff->Text.c_str(),
-                        (buff->Timer - g_Ticks) / 1000); // FIXME: check windows
-
-                    g_ToolTip.Set(buf);
+                    // built without swprintf (crashes in clib4 on AmigaOS)
+                    const wstr_t tip = buff->Text + L"\nTimeLeft: " +
+                                       wstr_from(int((buff->Timer - g_Ticks) / 1000)) +
+                                       L" seconds.";
+                    g_ToolTip.Set(tip);
 
                     g_ToolTip.Timer = 0;
                     g_ToolTip.Use = true;

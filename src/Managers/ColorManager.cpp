@@ -46,6 +46,23 @@ void CColorManager::SendColorsToShader(uint16_t color)
     if (!color || !GetHuesCount())
         return;
 
+#if defined(XUO_RENDER_COMPOSITING)
+    if ((color & SPECTRAL_COLOR_FLAG) != 0)
+    {
+        Render_CompSetHue(0);
+        return;
+    }
+    if (color >= GetHuesCount())
+    {
+        color %= GetHuesCount();
+        if (color == 0u)
+        {
+            color = 1;
+        }
+    }
+    Render_CompSetHue(color);
+    return;
+#endif
     float *palette = nullptr;
     if ((color & SPECTRAL_COLOR_FLAG) != 0)
     {

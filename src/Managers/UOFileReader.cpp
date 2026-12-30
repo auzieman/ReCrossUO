@@ -246,6 +246,20 @@ CSprite *UOFileReader::ReadTexture(CIndexObject &io)
 
     std::vector<uint16_t> pixels(w * h);
     const le_u16 *P = (const le_u16 *)io.Address;
+#if defined(XUO_AMIGAOS)
+    // file-backed texmaps.mul: io.Address is the texture's file offset
+    std::vector<uint8_t> texHolder;
+    if (g_FileManager.m_TextureMul.IsFileBacked())
+    {
+        texHolder.resize(io.DataSize);
+        if (g_FileManager.m_TextureMul.FilePread(io.Address, texHolder.data(), io.DataSize) !=
+            io.DataSize)
+        {
+            return nullptr;
+        }
+        P = (const le_u16 *)texHolder.data();
+    }
+#endif
 #if defined(XUO_EMSC)
     std::shared_ptr<std::vector<uint8_t>> texBlock;
     if (vfs_stream_texmaps_windowed())

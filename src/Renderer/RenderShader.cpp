@@ -19,7 +19,7 @@ bool CRenderShader::Init(const char *vertexShaderData, const char *fragmentShade
         return false;
     }
     m_Type = type;
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
     auto validate_shader_compile = [](GLuint shader) {
         auto val = GL_FALSE;
         glGetShaderiv(shader, GL_COMPILE_STATUS, &val);
@@ -149,7 +149,7 @@ bool CRenderShader::Init(const char *vertexShaderData, const char *fragmentShade
 
 CRenderShader::~CRenderShader()
 {
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
     if (m_Shader != 0)
     {
         glDeleteObjectARB(m_Shader);
@@ -176,7 +176,7 @@ CRenderShader::~CRenderShader()
 void CRenderShader::Enable() const
 {
     bool result = false;
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
     // TODO useless?
     // UnuseShader();
     if (m_Shader != 0)
@@ -194,7 +194,7 @@ void CRenderShader::Enable() const
 
     if (result && m_Type == 1)
     {
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
         //assert(m_ColorTablePointer);
         g_ShaderColorTableInUse = m_ColorTablePointer;
         g_ShaderDrawMode = m_DrawModePointer;
@@ -207,7 +207,7 @@ void CRenderShader::Enable() const
 
 void CRenderShader::Disable()
 {
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
     glUseProgramObjectARB(0);
     g_ShaderColorTableInUse = 0;
     g_ShaderDrawMode = 0;
@@ -219,7 +219,7 @@ void CRenderShader::Disable()
 
 void CRenderShader::Pause()
 {
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
     glUseProgramObjectARB(0);
     g_ShaderColorTableInUse = 0;
     g_ShaderDrawMode = 0;
@@ -231,7 +231,7 @@ void CRenderShader::Pause()
 
 void CRenderShader::Resume()
 {
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
     glUseProgramObjectARB(m_Shader);
 #else
     // if (m_ShaderPipeline.program != RENDER_SHADERPROGRAM_INVALID)

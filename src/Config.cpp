@@ -2,6 +2,8 @@
 // SPDX-FileCopyrightText: 2020 Danny Angelo Carminati Grein
 
 #include "Config.h"
+#include <algorithm>
+#include <cctype>
 #include "Misc.h"
 
 #include "Constants.h"
@@ -1007,11 +1009,27 @@ static fs_path LegacyShardStateFile(const astr_t &shard)
     return FilePath((astr_t("crossuo-") + SanitizeShardName(shard) + ".cfg").c_str());
 }
 
+// AmigaOS: the crossuo.cfg next to the program is the install profile the
+// Installer writes (data path, login server, client version, shard). It is
+// read-only and applied last on every boot, like --config, so the user's
+// install choices and later hand edits stick; the client's own saves go to
+// ENVARC:crossuo/ only. Empty when there is no such file.
+static fs_path AmigaInstallProfile()
+{
+#if defined(XUO_AMIGAOS)
+    const auto local_exe = ExeFilePath(CROSSUO_CONFIG);
+    if (fs_path_exists(local_exe))
+        return local_exe;
+#endif
+    return fs_path_from("");
+}
+
 static fs_path GetGlobalConfigFile()
 {
-#if defined(XUO_EMSC)
+#if defined(XUO_EMSC) || defined(XUO_AMIGAOS)
     // web: the per-shard state file is the --shard session file (see
-    // GetDefaultConfigFile); the global layer is the shared root config
+    // GetDefaultConfigFile); the global layer is the shared root config.
+    // AmigaOS: ENVARC:crossuo/, never the install profile (above)
     return FilePath(CROSSUO_CONFIG);
 #else
     const auto local_exe = ExeFilePath(CROSSUO_CONFIG);
@@ -1109,10 +1127,16 @@ bool LoadGlobalConfig()
     }
 
     // layer 3: an explicit -c/--config profile is authoritative for the
-    // keys it carries (launcher profiles, remote shard configs)
+    // keys it carries (launcher profiles, remote shard configs); on AmigaOS
+    // the install profile plays that part when there is no --config
+    const fs_path installProfile = g_cli["config"].was_set() ? fs_path_from("") : AmigaInstallProfile();
     if (g_cli["config"].was_set())
     {
         exists = ParseConfigFile(GetConfigFile(), MSCC_SCOPE_ALL) || exists;
+    }
+    else if (!fs_path_empty(installProfile))
+    {
+        exists = ParseConfigFile(installProfile, MSCC_SCOPE_ALL) || exists;
     }
 
     // the explicit profile may name a shard other than the boot identity:
@@ -1127,6 +1151,10 @@ bool LoadGlobalConfig()
         if (g_cli["config"].was_set())
         {
             ParseConfigFile(GetConfigFile(), MSCC_SCOPE_ALL);
+        }
+        else if (!fs_path_empty(installProfile))
+        {
+            ParseConfigFile(installProfile, MSCC_SCOPE_ALL);
         }
     }
 
@@ -1395,7 +1423,16 @@ void SaveGlobalConfig(bool launcher_apply)
         // leaving it behind would resurrect stale state if the new file
         // is ever removed
         const auto legacy = LegacyShardStateFile(g_Config.ShardName);
-        if (!fs_path_equal(legacy, cfgPath) && fs_path_exists(legacy))
+        // compare case-blind: on a case-insensitive filesystem (AmigaOS,
+        // Windows, macOS) the legacy and new names are the same file, and
+        // deleting the "legacy" one would delete the state just saved
+        const astr_t legacyName = fs_path_ascii(legacy);
+        const astr_t savedName = fs_path_ascii(cfgPath);
+        const bool sameFile =
+            legacyName.size() == savedName.size() &&
+            std::equal(legacyName.begin(), legacyName.end(), savedName.begin(),
+                       [](char a, char b) { return ::tolower((unsigned char)a) == ::tolower((unsigned char)b); });
+        if (!sameFile && !fs_path_equal(legacy, cfgPath) && fs_path_exists(legacy))
         {
             fs_del(legacy);
         }

@@ -11,6 +11,8 @@ void CSprite::LoadSprite16(int width, int height, uint16_t *pixels, bool skipHit
 {
     if (Texture == nullptr)
         Texture = new CRenderTexture;
+    else
+        Texture->Clear(); // reloading: free the old texture, or it leaks
     Texture->Width = width;
     Texture->Height = height;
     Texture->Texture = Render_CreateTexture2D(
@@ -27,6 +29,8 @@ void CSprite::LoadSprite32(int width, int height, uint32_t *pixels, bool skipHit
 {
     if (Texture == nullptr)
         Texture = new CRenderTexture;
+    else
+        Texture->Clear(); // reloading: free the old texture, or it leaks
     Texture->Width = width;
     Texture->Height = height;
     Texture->Texture = Render_CreateTexture2D(
@@ -112,6 +116,8 @@ void CTextSprite::Init(int width, int height, uint32_t *pixels, bool skipHitMask
 {
     if (Texture == nullptr)
         Texture = new CRenderTexture;
+    else
+        Texture->Clear(); // reloading: free the old texture, or it leaks
     Texture->Width = width;
     Texture->Height = height;
     Texture->Texture = Render_CreateTexture2D(

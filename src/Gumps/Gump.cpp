@@ -1333,7 +1333,15 @@ void CGump::GenerateFrame()
     DrawItems((CBaseGUI *)m_Items, Page, PageAmount);
     s_currentDrawGump = prevDrawGump;
 
+#if defined(XUO_RENDER_COMPOSITING)
+    // AmigaOS: keep the baked frame until something asks for a redraw (each
+    // regeneration is ~30 CompositeTags calls at ~0.27 ms); Draw() refreshes
+    // it every 250 ms anyway in case a change is not flagged
+    WantRedraw = false;
+    CompFrameTicks = g_Ticks;
+#else
     WantRedraw = true;
+#endif
     FrameCreated = true;
 }
 
@@ -1474,7 +1482,11 @@ void CGump::Draw()
             m_FrameBuffer.Release();
         }
     }
+#if defined(XUO_RENDER_COMPOSITING)
+    else if (WantRedraw || g_Ticks - CompFrameTicks >= 2000u + (Serial & 0x1FFu))
+#else
     else if (WantRedraw)
+#endif
     {
         WantRedraw = false;
         goto loc_create_frame;

@@ -1,7 +1,7 @@
 // AGPLv3 License
 // Copyright (C) 2019 Everton Fernando Patitucci da Silva
 
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
 #include "Globals.h"
 #include "../Renderer/RenderAPI.h"
 #define RENDERER_INTERNAL
@@ -10,9 +10,12 @@
 #include "Debug/GLTextureTracker.h"
 #include "../Utility/PerfMarker.h"
 #include "../GameWindow.h"
-#include "../Wisp/WispWindow.h" // Render_GL1EndDraw swaps via g_WispWindow
 #include <external/gfx/gfx.h>
+#if defined(XUO_AMIGAOS)
+#include <gl4esinit.h>
+#else
 #include <GL/gl.h>
+#endif
 #include <math.h>
 #include <assert.h>
 #include <string.h>
@@ -1263,6 +1266,18 @@ uint32_t Render_GetUniformId(ShaderPipeline *pipeline, const char *uniform)
     return 0;
 }
 
+#if defined(XUO_AMIGAOS)
+static void *GetGlesProcAddress(const char *name)
+{
+    return reinterpret_cast<void *>(SDL_GL_GetProcAddress(name));
+}
+
+static void GetDrawableSize(int *width, int *height)
+{
+    SDL_GetWindowSizeInPixels(g_render.window, width, height);
+}
+#endif
+
 bool Render_Init(SDL_Window *window)
 {
 #ifdef OGL_DEBUGCONTEXT_ENABLED
@@ -1273,8 +1288,26 @@ bool Render_Init(SDL_Window *window)
     win_gfx_context_attrbutes(debugContext);
     g_render.window = window;
     g_render.context = SDL_GL_CreateContext(window);
-    GL_CALL(SDL_GL_MakeCurrent(window, g_render.context));
+    if (!g_render.context)
+    {
+        Error(Renderer, "Could not create OpenGL context: %s", SDL_GetError());
+        return false;
+    }
+    if (!SDL_GL_MakeCurrent(window, g_render.context))
+    {
+        Error(Renderer, "Could not activate OpenGL context: %s", SDL_GetError());
+        SDL_GL_DestroyContext(g_render.context);
+        g_render.context = nullptr;
+        return false;
+    }
 
+#if defined(XUO_AMIGAOS)
+    set_getprocaddress(GetGlesProcAddress);
+    set_getmainfbsize(GetDrawableSize);
+    initialize_gl4es();
+#endif
+
+#if defined(USE_GLEW)
     int glewInitResult = glewInit();
     if (glewInitResult != 0)
     {
@@ -1299,6 +1332,8 @@ bool Render_Init(SDL_Window *window)
     }
 #endif
 
+#endif // USE_GLEW
+
     Info(Renderer, "Graphics Successfully Initialized");
     Info(Renderer, "OpenGL Info:");
     Info(Renderer, "    Version: %s", glGetString(GL_VERSION));
@@ -1306,9 +1341,14 @@ bool Render_Init(SDL_Window *window)
     Info(Renderer, "   Renderer: %s", glGetString(GL_RENDERER));
     Info(Renderer, "    Shading: %s", glGetString(GL_SHADING_LANGUAGE_VERSION));
 
+#if defined(XUO_AMIGAOS)
+    // Framebuffer objects are part of GLES 2.0 and are exposed through gl4es.
+    const bool canUseFrameBuffer = true;
+#else
     auto canUseFrameBuffer =
         (GL_ARB_framebuffer_object && glBindFramebuffer && glDeleteFramebuffers &&
             glFramebufferTexture2D && glGenFramebuffers);
+#endif
 
     Info(Renderer, "g_UseFrameBuffer = %i", canUseFrameBuffer);
 
@@ -1317,6 +1357,7 @@ bool Render_Init(SDL_Window *window)
         SDL_GL_DestroyContext(g_render.context);
         g_render.context = nullptr;
         Error(Client, "Your graphics card does not support Frame Buffers");
+        return false;
     }
     GL_CALL(glClearStencil(0));
     GL_CALL(glClearDepthf(1.0));
@@ -1372,6 +1413,9 @@ void Render_Shutdown()
 {
     if (g_render.context != nullptr)
     {
+#if defined(XUO_AMIGAOS)
+        close_gl4es();
+#endif
         SDL_GL_DestroyContext(g_render.context);
         g_render.context = nullptr;
     }
@@ -1467,4 +1511,4 @@ bool Render_AppendCmdType(
     return true;
 }
 
-#endif // defined(USE_GL1)
+#endif // defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)

@@ -16,6 +16,29 @@
 #include "../GameObjects/MapBlock.h"
 #include "../GameObjects/GamePlayer.h"
 #include "Gumps/Gump.h"
+#if defined(XUO_RENDER_COMPOSITING)
+#include "../Renderer/RenderAPI.h"
+#endif
+#if defined(XUO_AMIGAOS)
+#include <array>
+#include <unordered_map>
+
+namespace
+{
+// AmigaOS: the map and statics stream from disk, and a full regenerate on
+// every step read ~400 radar blocks and re-decoded the background gump. Keep
+// the decoded background and each block's 64 radar colours (multis and
+// hues of moving items are applied live, as before)
+struct MinimapRadarBlock
+{
+    std::array<uint16_t, 64> color;
+};
+std::unordered_map<uint32_t, MinimapRadarBlock> s_radarCache;
+int s_radarCacheMap = -1;
+uint16_t s_backgroundId = 0;
+std::vector<uint16_t> s_background;
+} // namespace
+#endif
 
 CGumpMinimap::CGumpMinimap(short x, short y, bool minimized)
     : CGump(GT_MINIMAP, 0, x, y)
@@ -110,7 +133,19 @@ void CGumpMinimap::GenerateMap()
     vfs_gump_dims_resolve(&io); // streamed hole-baked gumps resolve dims on first use
     int gumpWidth = io.Width;
     int gumpHeight = io.Height;
+#if defined(XUO_RENDER_COMPOSITING)
+    CompLoadTimer minimapTimer{ 16 };
+#endif
+#if defined(XUO_AMIGAOS)
+    if (s_backgroundId != gumpID || s_background.empty())
+    {
+        s_background = g_UOFileReader.GetGumpPixels(io);
+        s_backgroundId = gumpID;
+    }
+    std::vector<uint16_t> data = s_background;
+#else
     std::vector<uint16_t> data = g_UOFileReader.GetGumpPixels(io);
+#endif
     if (data.empty())
     {
         return;
@@ -141,6 +176,13 @@ void CGumpMinimap::GenerateMap()
     int map = g_MapManager.GetActualMap();
     uint32_t maxBlockIndex = g_MapManager.MaxBlockIndex;
     int mapBlockHeight = g_MapBlockSize[map].Height;
+#if defined(XUO_AMIGAOS)
+    if (s_radarCacheMap != map || s_radarCache.size() > 4096)
+    {
+        s_radarCache.clear();
+        s_radarCacheMap = map;
+    }
+#endif
     for (int i = minBlockX; i <= maxBlockX; i++)
     {
         uint32_t blockIndexOffset = i * mapBlockHeight;
@@ -152,6 +194,54 @@ void CGumpMinimap::GenerateMap()
                 break;
             }
 
+#if defined(XUO_AMIGAOS)
+            auto cached = s_radarCache.find(blockIndex);
+            if (cached == s_radarCache.end())
+            {
+                RADAR_MAP_BLOCK mb = {};
+                g_MapManager.GetRadarMapBlock(i, j, mb);
+                MinimapRadarBlock rb;
+                for (int x = 0; x < 8; x++)
+                {
+                    for (int y = 0; y < 8; y++)
+                    {
+                        const uint32_t g = mb.Cells[x][y].Graphic;
+                        const uint32_t c = mb.Cells[x][y].IsLand == 0 ?
+                                               g_Game.GetSeasonGraphic(g) + 0x4000 :
+                                               g_Game.GetLandSeasonGraphic(g);
+                        uint16_t col = 0x8000 | uo_radar_color(c);
+                        if (mb.Cells[x][y].Hue != 0u)
+                        {
+                            col = 0x8000 | uo_hue_get_color16(col, mb.Cells[x][y].Hue);
+                        }
+                        rb.color[x * 8 + y] = col;
+                    }
+                }
+                cached = s_radarCache.emplace(blockIndex, rb).first;
+            }
+            const MinimapRadarBlock &rb = cached->second;
+            CMapBlock *mapBlock = g_MapManager.GetBlock(blockIndex);
+            int realBlockX = (i * 8);
+            int realBlockY = (j * 8);
+            for (int x = 0; x < 8; x++)
+            {
+                int px = ((realBlockX + (int)x) - LastX) + gumpCenterX;
+                for (int y = 0; y < 8; y++)
+                {
+                    int py = (realBlockY + (int)y) - LastY;
+                    uint32_t color = rb.color[x * 8 + y];
+                    if (mapBlock != nullptr)
+                    {
+                        const uint16_t multiColor = mapBlock->GetRadarColor((int)x, (int)y);
+                        if (multiColor != 0u)
+                        {
+                            color = 0x8000 | uo_radar_color(g_Game.GetSeasonGraphic(multiColor) + 0x4000);
+                        }
+                    }
+                    CreatePixels(data, color, px - py, px + py, gumpWidth, gumpHeight, originalOffsetTable, 2);
+                }
+            }
+#else
             RADAR_MAP_BLOCK mb = {};
             g_MapManager.GetRadarMapBlock(i, j, mb);
 
@@ -203,6 +293,7 @@ void CGumpMinimap::GenerateMap()
                     CreatePixels(data, color, gx, gy, gumpWidth, gumpHeight, table, tableSize);
                 }
             }
+#endif
         }
     }
     m_Sprite.LoadSprite16(gumpWidth, gumpHeight, data.data());
@@ -247,10 +338,20 @@ void CGumpMinimap::CreatePixels(
 
 void CGumpMinimap::PrepareContent()
 {
+#if defined(XUO_AMIGAOS)
+    // every step, as on other platforms: the background and radar colours
+    // come from the caches above, so a regenerate is cheap (a 300 ms throttle
+    // made the map jump)
     if (g_Player->GetX() != LastX || g_Player->GetY() != LastY || m_Sprite.Texture == 0)
     {
         GenerateMap();
     }
+#else
+    if (g_Player->GetX() != LastX || g_Player->GetY() != LastY || m_Sprite.Texture == 0)
+    {
+        GenerateMap();
+    }
+#endif
     else if ((m_Count == 0u) || m_Count == 6 || WantRedraw)
     {
         WantUpdateContent = true;

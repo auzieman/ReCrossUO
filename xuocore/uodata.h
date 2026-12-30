@@ -225,8 +225,20 @@ struct CIndexMap
 #else
         (void)difIndex;
         MapAddress = (size_t)dif.Ptr;
+#if defined(XUO_AMIGAOS)
+        AmigaMapFile = 0xFF; // the patch is a mapped pointer
+#endif
 #endif
     }
+
+#if defined(XUO_AMIGAOS)
+    // AmigaOS file-backed map packs: when not 0xFF, MapAddress is a file
+    // offset into m_MapUOP[AmigaMapFile] and vfs_index_map_block reads the
+    // block from disk; 0xFF means MapAddress is a mapped pointer (dif patch
+    // or a mapped map file). The Original value comes back on a table reset.
+    uint8_t AmigaMapFile = 0xFF;
+    uint8_t AmigaOriginalMapFile = 0xFF;
+#endif
 
     // presence guard for the read sites: native keeps the mapped-address
     // sentinel (a mapped block at file offset 0 is a valid address), web
@@ -688,9 +700,21 @@ struct CFileManager : public CDataReader // FIXME: not needed
     CFileManager() = default;
     virtual ~CFileManager() = default;
 
-    bool UopLoadFile(CUopMappedFile &file, const char *fileName, bool dumpFile = false);
+    // fileBacked (AmigaOS): read the pack through a bounded window instead of
+    // mapping it; only valid for packs whose payloads go through FilePread
+    bool UopLoadFile(
+        CUopMappedFile &file, const char *fileName, bool dumpFile = false, bool fileBacked = false);
 
 private:
+#if defined(XUO_AMIGAOS)
+    // The legacy animation muls (anim.mul, anim2-anim10.mul; ~800MB on a
+    // classic install) are never loaded whole: each stays open and the
+    // decoder reads one direction record at a time, synchronously.
+    FILE *m_AnimFile[11] = {};
+    long m_AnimFileSize[11] = {};
+    mutable uint8_t m_AnimReadBuffer[1024 * 1024];
+    bool AmigaOpenAnimMul(int index, const fs_path &path);
+#endif
     bool m_SoundLazyTried = false;
     bool m_GumpartLazyTried = false;
     bool m_MultiLazyTried = false;

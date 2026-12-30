@@ -3,7 +3,11 @@
 
 #include "Platform.h"
 #include <cstring>
-#if !defined(XUO_EMSC) && !defined(_WIN32)
+#if defined(XUO_AMIGAOS)
+#include <SDL3/SDL.h>
+extern "C" void xuo_amiga_disable_volume_requesters(void);
+#endif
+#if !defined(XUO_EMSC) && !defined(_WIN32) && !defined(XUO_AMIGAOS)
 #include <sys/wait.h>
 #include <unistd.h>
 #include <cerrno>
@@ -25,6 +29,13 @@
 
 namespace Platform
 {
+#if defined(XUO_AMIGAOS)
+void DisableVolumeRequesters()
+{
+    xuo_amiga_disable_volume_requesters();
+}
+#endif
+
 // only a plain web link reaches the OS url handler: the scheme must be
 // http(s) at the very start and the string must carry no whitespace or
 // control character, so no file:/custom scheme can hide in a query string
@@ -297,6 +308,11 @@ void OpenBrowser(const astr_t &url)
                 console.warn('[main] popup blocked:', url);
         }
     }, (intptr_t)url.c_str());
+#elif defined(XUO_AMIGAOS)
+    if (!SDL_OpenURL(url.c_str()))
+    {
+        Warning(Client, "Could not open URL: %s", SDL_GetError());
+    }
 #else
 #if __APPLE__
     const char *const opener = "open";
@@ -320,9 +336,7 @@ void OpenBrowser(const astr_t &url)
 #endif
 }
 
-#if defined(XUO_EMSC)
-// the web build runs inside a browser page: scheme handling is owned by the
-// page, native OS registration does not apply
+#if defined(XUO_EMSC) || defined(XUO_AMIGAOS)
 bool IsUrlSchemeRegistered()
 {
     return false;

@@ -392,8 +392,29 @@ void CGameScreen::CheckFoliageUnion(uint16_t graphic, int x, int y, int z)
     }
 }
 
+extern uint32_t g_LoadBlockOutcome[5]; // MapManager.cpp
+#if defined(XUO_RENDER_COMPOSITING)
+void Render_CompWorldBegin(); // RenderDraw_Compositing.cpp
+void Render_CompWorldEnd();
+#endif
+
 void CGameScreen::CalculateRenderList()
 {
+    static uint32_t nextReport = 0;
+    if (getenv("XUO_COMP_STATS") != nullptr && SDL_GetTicks() >= nextReport)
+    {
+        nextReport = uint32_t(SDL_GetTicks()) + 5000;
+        Info(Client,
+             "render list: %d objects; range x %d..%d y %d..%d, blocks %d..%d x %d..%d, player "
+             "%d,%d map %d; blocks: no index %u, no block %u, no data %u, zeroed %u, loaded %u",
+             m_RenderListCount, g_RenderBounds.RealMinRangeX, g_RenderBounds.RealMaxRangeX,
+             g_RenderBounds.RealMinRangeY, g_RenderBounds.RealMaxRangeY, g_RenderBounds.MinBlockX,
+             g_RenderBounds.MaxBlockX, g_RenderBounds.MinBlockY, g_RenderBounds.MaxBlockY,
+             g_Player ? g_Player->GetX() : -1, g_Player ? g_Player->GetY() : -1,
+             g_MapManager.GetActualMap(), g_LoadBlockOutcome[0], g_LoadBlockOutcome[1],
+             g_LoadBlockOutcome[2], g_LoadBlockOutcome[3], g_LoadBlockOutcome[4]);
+    }
+
     m_RenderListCount = 0;
 
     if (g_Player == nullptr)
@@ -1164,6 +1185,7 @@ void CGameScreen::CalculateGameWindowBounds()
     g_RenderBounds.PlayerZ = g_Player->GetZ();
 
     int oldDrawOffsetX = g_RenderBounds.WindowDrawOffsetX;
+    int oldDrawOffsetY = g_RenderBounds.WindowDrawOffsetY;
 
     g_RenderBounds.GameWindowPosX = g_ConfigManager.GameWindowX;
     g_RenderBounds.GameWindowPosY = g_ConfigManager.GameWindowY;
@@ -1195,6 +1217,87 @@ void CGameScreen::CalculateGameWindowBounds()
     g_RenderBounds.WindowDrawOffsetY =
         ((g_Player->GetX() + g_Player->GetY()) * 22) - g_RenderBounds.GameWindowCenterY;
 
+#if defined(XUO_RENDER_COMPOSITING)
+    if (!g_ConfigManager.GetUseScaling())
+    {
+        g_RenderBounds.GameWindowScaledOffsetX = 0;
+        g_RenderBounds.GameWindowScaledOffsetY = 0;
+        g_RenderBounds.GameWindowScaledWidth = 0;
+        g_RenderBounds.GameWindowScaledHeight = 0;
+
+        int rangeX = (g_RenderBounds.GameWindowWidth / 44) + 1 + CULL_MARGIN_TILES_X;
+        int rangeY = (g_RenderBounds.GameWindowHeight / 44) + 1 + CULL_MARGIN_TILES_Y;
+        if (rangeX < rangeY)
+        {
+            rangeX = rangeY;
+        }
+        else
+        {
+            rangeY = rangeX;
+        }
+
+        g_RenderBounds.RealMinRangeX = g_Player->GetX() - rangeX;
+        if (g_RenderBounds.RealMinRangeX < 0)
+        {
+            g_RenderBounds.RealMinRangeX = 0;
+        }
+        g_RenderBounds.RealMaxRangeX = g_Player->GetX() + rangeX;
+        if (g_RenderBounds.RealMaxRangeX >= g_MapSize[g_CurrentMap].Width)
+        {
+            g_RenderBounds.RealMaxRangeX = g_MapSize[g_CurrentMap].Width;
+        }
+
+        g_RenderBounds.RealMinRangeY = g_Player->GetY() - rangeY;
+        if (g_RenderBounds.RealMinRangeY < 0)
+        {
+            g_RenderBounds.RealMinRangeY = 0;
+        }
+        g_RenderBounds.RealMaxRangeY = g_Player->GetY() + rangeY;
+        if (g_RenderBounds.RealMaxRangeY >= g_MapSize[g_CurrentMap].Height)
+        {
+            g_RenderBounds.RealMaxRangeY = g_MapSize[g_CurrentMap].Height;
+        }
+
+        g_RenderBounds.MinBlockX = (g_RenderBounds.RealMinRangeX / 8) - 1;
+        g_RenderBounds.MinBlockY = (g_RenderBounds.RealMinRangeY / 8) - 1;
+        g_RenderBounds.MaxBlockX = (g_RenderBounds.RealMaxRangeX / 8) + 1;
+        g_RenderBounds.MaxBlockY = (g_RenderBounds.RealMaxRangeY / 8) + 1;
+        if (g_RenderBounds.MinBlockX < 0)
+        {
+            g_RenderBounds.MinBlockX = 0;
+        }
+        if (g_RenderBounds.MinBlockY < 0)
+        {
+            g_RenderBounds.MinBlockY = 0;
+        }
+        if (g_RenderBounds.MaxBlockX >= g_MapBlockSize[g_CurrentMap].Width)
+        {
+            g_RenderBounds.MaxBlockX = g_MapBlockSize[g_CurrentMap].Width - 1;
+        }
+        if (g_RenderBounds.MaxBlockY >= g_MapBlockSize[g_CurrentMap].Height)
+        {
+            g_RenderBounds.MaxBlockY = g_MapBlockSize[g_CurrentMap].Height - 1;
+        }
+
+        const int drawOffset = 40;
+        g_RenderBounds.MinPixelsX = g_RenderBounds.GameWindowPosX - drawOffset;
+        g_RenderBounds.MaxPixelsX =
+            g_RenderBounds.GameWindowPosX + g_RenderBounds.GameWindowWidth + drawOffset;
+        g_RenderBounds.MinPixelsY = g_RenderBounds.GameWindowPosY - drawOffset;
+        g_RenderBounds.MaxPixelsY =
+            g_RenderBounds.GameWindowPosY + g_RenderBounds.GameWindowHeight + drawOffset;
+
+        if (UpdateDrawPos || oldDrawOffsetX != g_RenderBounds.WindowDrawOffsetX ||
+            oldDrawOffsetY != g_RenderBounds.WindowDrawOffsetY)
+        {
+            UpdateDrawPos = true;
+            RenderListInitalized = false;
+        }
+        UpdateMaxDrawZ();
+        UseLight = false; // compositing has no Porter/Duff multiply blend
+        return;
+    }
+#endif
     if (g_ConfigManager.GetUseScaling())
     {
         const auto left = (float)g_RenderBounds.GameWindowPosX;
@@ -1425,8 +1528,17 @@ void CGameScreen::DrawGameWindow(bool render)
     const int playerZPlus5 = g_RenderBounds.PlayerZ + 5;
     if (render)
     {
+#if defined(XUO_RENDER_COMPOSITING)
+        uint32_t dcBits = 0;
+        memcpy(&dcBits, &g_DrawColor, sizeof(dcBits));
+        const uint8_t dcByte =
+            (dcBits == 0x3F800000u) ? 255u :
+            ((dcBits & 0x80000000u) ? 0u : uint8_t(g_DrawColor * 255.0f));
+        Render_CompSetColorBytes(dcByte, dcByte, dcByte, 255u);
+#else
         RenderAdd_SetColor(
             g_renderCmdList, SetColorCmd{ { g_DrawColor, g_DrawColor, g_DrawColor, 1.0f } });
+#endif
         if (g_ConfigManager.UseCircleTrans)
         {
             if (g_CircleOfTransparency.Create(g_ConfigManager.CircleTransRadius))
@@ -1451,6 +1563,171 @@ void CGameScreen::DrawGameWindow(bool render)
 #endif
         SCOPED_GL_DEBUG_MARKER_LABEL("GameScreen");
         m_HitsStack.clear();
+#if defined(XUO_RENDER_COMPOSITING)
+        // AmigaOS compositing: isometric painter's order (no depth buffer,
+        // no per-object float depth math, and a cached static land layer).
+        RenderAdd_HoldWorldBlend(g_renderCmdList, true);
+        static bool s_staticLandValid = false;
+        static int s_lastOffX = INT_MIN, s_lastOffY = INT_MIN;
+        static int s_lastWinX = -1, s_lastWinY = -1, s_lastWinW = -1, s_lastWinH = -1;
+        static int s_lastMap = -1, s_lastSeason = -1, s_lastMaxGroundZ = -999;
+        static bool s_lastGray = false;
+        static int s_lastLoadedBlocks = -1;
+        extern uint32_t g_LoadBlockInView;
+        const int curMap = g_MapManager.GetActualMap();
+        const int curLoaded = int(g_LoadBlockInView);
+        // XUO_COMP_NO_LAND_CACHE: redraw the land every frame (A/B timing)
+        static const bool noLandCache = getenv("XUO_COMP_NO_LAND_CACHE") != nullptr;
+        const bool landSame =
+            !noLandCache && s_staticLandValid &&
+            s_lastOffX == g_RenderBounds.WindowDrawOffsetX &&
+            s_lastOffY == g_RenderBounds.WindowDrawOffsetY &&
+            s_lastWinX == g_RenderBounds.GameWindowPosX &&
+            s_lastWinY == g_RenderBounds.GameWindowPosY &&
+            s_lastWinW == g_RenderBounds.GameWindowWidth &&
+            s_lastWinH == g_RenderBounds.GameWindowHeight &&
+            s_lastMap == curMap &&
+            s_lastSeason == int(g_Season) &&
+            s_lastMaxGroundZ == int(g_MaxGroundZ) &&
+            s_lastGray == g_GrayedPixels &&
+            s_lastLoadedBlocks == curLoaded &&
+            g_DeveloperMode != DM_DEBUGGING &&
+            g_CustomHouseGump == nullptr;
+        // walking: only the offsets moved, so shift the saved land and redraw
+        // just the exposed edges (the land pass is clipped to them)
+        const bool landShifted =
+            !landSame && !noLandCache && s_staticLandValid &&
+            s_lastWinX == g_RenderBounds.GameWindowPosX &&
+            s_lastWinY == g_RenderBounds.GameWindowPosY &&
+            s_lastWinW == g_RenderBounds.GameWindowWidth &&
+            s_lastWinH == g_RenderBounds.GameWindowHeight && s_lastMap == curMap &&
+            s_lastSeason == int(g_Season) && s_lastMaxGroundZ == int(g_MaxGroundZ) &&
+            s_lastGray == g_GrayedPixels && s_lastLoadedBlocks == curLoaded &&
+            g_DeveloperMode != DM_DEBUGGING && g_CustomHouseGump == nullptr &&
+            !g_ConfigManager.GrayOutOfRangeObjects && // greying follows the player
+            Render_CompWorldScrollLand(s_lastOffX - g_RenderBounds.WindowDrawOffsetX,
+                                       s_lastOffY - g_RenderBounds.WindowDrawOffsetY);
+
+        if (landShifted || !Render_CompWorldRestoreLand(landSame))
+        {
+            for (int i = 0; i < m_RenderListCount; i++)
+            {
+                RENDER_OBJECT_DATA &rod = m_RenderList[i];
+                CRenderWorldObject *obj = rod.Object;
+                if (obj != nullptr && obj->LandObjectPtr() != nullptr)
+                {
+                    g_OutOfRangeColor = rod.GrayColor;
+                    g_UseCircleTrans = false;
+                    obj->Draw(obj->DrawX, obj->DrawY);
+                }
+            }
+            Render_CompWorldSaveLand();
+            s_staticLandValid = true;
+            s_lastOffX = g_RenderBounds.WindowDrawOffsetX;
+            s_lastOffY = g_RenderBounds.WindowDrawOffsetY;
+            s_lastWinX = g_RenderBounds.GameWindowPosX;
+            s_lastWinY = g_RenderBounds.GameWindowPosY;
+            s_lastWinW = g_RenderBounds.GameWindowWidth;
+            s_lastWinH = g_RenderBounds.GameWindowHeight;
+            s_lastMap = curMap;
+            s_lastSeason = int(g_Season);
+            s_lastMaxGroundZ = int(g_MaxGroundZ);
+            s_lastGray = g_GrayedPixels;
+            s_lastLoadedBlocks = curLoaded;
+        }
+
+        for (int i = 0; i < m_RenderListCount; i++)
+        {
+            RENDER_OBJECT_DATA &rod = m_RenderList[i];
+            CRenderWorldObject *obj = rod.Object;
+            if (obj == nullptr || obj->LandObjectPtr() != nullptr)
+            {
+                continue;
+            }
+            g_OutOfRangeColor = rod.GrayColor;
+            g_UseCircleTrans =
+                (g_ConfigManager.UseCircleTrans && obj->TranparentTest(playerZPlus5));
+            int x = obj->DrawX;
+            int y = obj->DrawY;
+            obj->Draw(x, y);
+
+            if ((g_ConfigManager.GetDrawStatusState() != 0u) && obj->IsGameObject() &&
+                ((CGameObject *)obj)->NPC && !((CGameCharacter *)obj)->IsDead())
+            {
+                CGameCharacter *gc = (CGameCharacter *)obj;
+                if (g_ConfigManager.DrawStatusForHumanoids && !gc->IsHuman())
+                {
+                    continue;
+                }
+                uint16_t color = g_ConfigManager.GetColorByNotoriety(gc->Notoriety);
+                uint16_t healthColor = 90;
+                int width = gc->MaxHits;
+                if (width > 0)
+                {
+                    width = (gc->Hits * 100) / width;
+                    if (width > 100)
+                    {
+                        width = 100;
+                    }
+                    if (width < 1)
+                    {
+                        width = 0;
+                    }
+                }
+                else
+                {
+                    continue;
+                }
+                if (g_ConfigManager.DrawStatusConditionState == DCSCS_ALWAYS ||
+                    (g_ConfigManager.DrawStatusConditionState == DCSCS_NOT_MAX &&
+                     gc->Hits != gc->MaxHits) ||
+                    (g_ConfigManager.DrawStatusConditionState == DCSCS_LOWER &&
+                     width < g_ConfigManager.DrawStatusConditionValue))
+                {
+                    x += gc->OffsetX;
+                    y += gc->OffsetY - gc->OffsetZ;
+                    if (g_ConfigManager.GetDrawStatusState() == DCSS_ABOVE)
+                    {
+                        const AnimationState anim = { gc->GetGraphicForAnimation(), 0, 0 };
+                        const auto dims = g_AnimationManager.GetAnimationDimensions(
+                            gc->AnimIndex, anim, gc->IsMounted(), gc->IsCorpse());
+                        y -= (dims.Height + dims.CenterY) + 24;
+                        gc->UpdateHitsTexture(width);
+                        x -= (gc->m_HitsTexture.Width / 2) - 3;
+                    }
+                    else
+                    {
+                        x -= 20;
+                        if (g_ConfigManager.GetDrawStatusState() == DCSS_UNDER)
+                        {
+                            if (g_TargetGump.TargetedCharacter == obj ||
+                                g_AttackTargetGump.TargetedCharacter == obj ||
+                                g_NewTargetSystem.TargetedCharacter == obj)
+                            {
+                                continue;
+                            }
+                            width = (34 * width) / 100;
+                            if (gc->IsPoisoned())
+                            {
+                                healthColor = 63;
+                            }
+                            else if (gc->YellowHits())
+                            {
+                                healthColor = 53;
+                            }
+                        }
+                    }
+                    m_HitsStack.push_back(
+                        { x, y, color, width, healthColor, &gc->m_HitsTexture });
+                }
+            }
+        }
+        RenderAdd_HoldWorldBlend(g_renderCmdList, false);
+        for (int i = 0; i < m_ObjectHandlesCount; i++)
+        {
+            m_ObjectHandlesList[i]->DrawObjectHandlesTexture();
+        }
+#else
         // world pass: LEQUAL depth with a per-vertex isometric depth key
         // ((x+y) tile distance from the player + a small z term, closer =
         // smaller) resolves overlaps between land and tall statics while the
@@ -1662,6 +1939,7 @@ void CGameScreen::DrawGameWindow(bool render)
         {
             m_ObjectHandlesList[i]->DrawObjectHandlesTexture();
         }
+#endif
     }
     else
     {
@@ -1876,7 +2154,12 @@ void CGameScreen::PrepareContent()
 
     m_GameScreenGump.PrepareContent();
 
-    g_GumpManager.PrepareContent();
+    {
+#if defined(XUO_RENDER_COMPOSITING)
+        CompLoadTimer gumpsTimer{ 17 };
+#endif
+        g_GumpManager.PrepareContent();
+    }
 
     if (g_SelectedObject.Gump != nullptr &&
         (g_SelectedObject.Gump->GumpType == GT_STATUSBAR ||
@@ -2030,6 +2313,25 @@ void CGameScreen::Render()
     m_LightCount = 0;
 
     const auto windowSize = g_GameWindow.GetSize();
+#if defined(XUO_RENDER_COMPOSITING)
+    auto viewParams = SetViewParamsCmd{ g_RenderBounds.GameWindowPosX,
+                                        g_RenderBounds.GameWindowPosY,
+                                        g_RenderBounds.GameWindowWidth,
+                                        g_RenderBounds.GameWindowHeight,
+                                        windowSize.Width,
+                                        windowSize.Height,
+                                        -1024,
+                                        1024 };
+    if (g_ConfigManager.GetUseScaling())
+    {
+        viewParams.scene_scale = g_GlobalScale;
+    }
+    RenderAdd_SetViewParams(g_renderCmdList, viewParams);
+    {
+        const uint32_t oneBits = 0x3F800000u;
+        memcpy(&g_DrawColor, &oneBits, sizeof(oneBits));
+    }
+#else
     // near/far wide enough for the world pass isometric depth key
     // (tile distance from the player stays within a few hundred units)
     auto viewParams = SetViewParamsCmd{ g_RenderBounds.GameWindowPosX,
@@ -2044,6 +2346,7 @@ void CGameScreen::Render()
     RenderAdd_SetViewParams(g_renderCmdList, viewParams);
 
     g_DrawColor = 1.0f;
+#endif
 
     if (!g_var_DisableRenderGame)
     {
@@ -2057,7 +2360,13 @@ void CGameScreen::Render()
         }
 
         GL_DEBUG_MARKER_PUSH("GameScreen");
+#if defined(XUO_RENDER_COMPOSITING)
+        Render_CompWorldBegin();
         DrawGameWindow(true);
+        Render_CompWorldEnd();
+#else
+        DrawGameWindow(true);
+#endif
         GL_DEBUG_MARKER_POP();
 
         //UnuseShader();
@@ -2325,11 +2634,68 @@ void CGameScreen::Render()
     AssistantWindow_DrawOverlay();
 #endif
     Render_GL1EndDraw();
+#if defined(XUO_RENDER_COMPOSITING)
+    // compositing runs every command at once, so the frame's text sprites
+    // are done with here; without this the pool kept every one (~2 textures
+    // a frame, never freed)
+    g_FontManager.ClearTextSpritePool();
+#endif
 #endif // #if defined(USE_GL3) || defined(USE_GLES)
 }
 
 void CGameScreen::SelectObject()
 {
+#if defined(XUO_RENDER_COMPOSITING)
+    if (!g_ConfigManager.GetUseScaling())
+    {
+        g_SelectedObject.Clear();
+        g_StatusbarUnderMouse = 0;
+        g_GumpManager.Select(false);
+        if (g_SelectedObject.Gump != nullptr)
+        {
+            if (g_SelectedObject.Object->IsText())
+            {
+                ((CRenderTextObject *)g_SelectedObject.Object)->ToTop();
+            }
+        }
+        else if (m_GameScreenGump.Select() == nullptr)
+        {
+            const CPoint2Di oldMouse = g_MouseManager.Position;
+            if (g_DeathScreenTimer == 0u)
+            {
+                DrawGameWindowText(false);
+                if (g_SelectedObject.Object != nullptr && g_SelectedObject.Object->IsText())
+                {
+                    g_WorldTextRenderer.ToTop((CRenderTextObject *)g_SelectedObject.Object);
+                }
+            }
+            if (g_SelectedObject.Object == nullptr)
+            {
+                if (oldMouse.X >= g_RenderBounds.GameWindowPosX &&
+                    oldMouse.Y >= g_RenderBounds.GameWindowPosY &&
+                    oldMouse.X <= (g_RenderBounds.GameWindowPosX + g_RenderBounds.GameWindowWidth) &&
+                    oldMouse.Y <= (g_RenderBounds.GameWindowPosY + g_RenderBounds.GameWindowHeight))
+                {
+                    DrawGameWindow(false);
+                }
+            }
+            g_MouseManager.Position = oldMouse;
+        }
+        if (g_SelectedObject.Object != g_LastSelectedObject.Object)
+        {
+            if (g_LastSelectedObject.Object != nullptr)
+            {
+                g_LastSelectedObject.Object->OnMouseExit();
+            }
+            if (g_SelectedObject.Object != nullptr)
+            {
+                g_SelectedObject.Object->OnMouseEnter();
+            }
+        }
+        g_LastSelectedObject.Init(g_SelectedObject);
+        return;
+    }
+#endif
     const auto oldScale = g_GlobalScale;
     g_GlobalScale = 1.0;
     g_SelectedObject.Clear();

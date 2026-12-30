@@ -3,6 +3,7 @@
 
 #include "CorpseManager.h"
 #include "../Globals.h"
+#include "../CrossUO.h"
 #include "../GameObjects/GameItem.h"
 #include "../GameObjects/GamePlayer.h"
 #include "../GameObjects/GameWorld.h"

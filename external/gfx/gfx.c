@@ -130,7 +130,11 @@ ID3D11RenderTargetView *g_mainRenderTargetView = nullptr;
 void win_gfx_context_attrbutes(int enableDebug)
 {
 #if defined(USE_GL) || defined(USE_GLES)
-#if defined(USE_GLES)
+#if defined(XUO_AMIGAOS)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 2);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#elif defined(USE_GLES)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     #if defined(XUO_GLES_DESKTOP) && !defined(XUO_EMSC)
     // X11's native GL path is GLX, and GLX only ever hands out desktop GL
@@ -144,7 +148,7 @@ void win_gfx_context_attrbutes(int enableDebug)
 #else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
 #endif
-#if !defined(USE_GL2)
+#if !defined(USE_GL2) && !defined(XUO_AMIGAOS)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, GFX_GL_MAJOR);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, GFX_GL_MINOR);
 #endif // !defined(USE_GL2)
@@ -224,7 +228,7 @@ int win_init(win_context *ctx)
         SDL_DestroySurface(icon);
     }
 
-#if defined(USE_GL) || defined(USE_GLES)
+#if (defined(USE_GL) || defined(USE_GLES)) && !defined(XUO_RENDER_COMPOSITING)
     SDL_GLContext gl_context = SDL_GL_CreateContext(window);
     SDL_GL_MakeCurrent(window, gl_context);
     ctx->window = window;

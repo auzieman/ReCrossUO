@@ -90,6 +90,37 @@ void Render_SetScissorOriginProvider(void (*provider)(int *x, int *y));
 //int Render_GetDrawMode();
 //#endif
 
+#if defined(XUO_RENDER_COMPOSITING)
+// Integer-only compositing entry points: the A1222's e500v2 traps every
+// classic FPU instruction (~3.5 us each), so the per-sprite path takes no
+// float arguments and touches no float fields.
+void Render_CompSetHue(uint16_t hue);
+void Render_CompSetColorBytes(uint8_t r, uint8_t g, uint8_t b, uint8_t a);
+// alpha < 0: the state colour (DrawQuadCmd default); 0..255: white at that alpha
+void Render_CompDrawSprite(
+    texture_handle_t tex, int x, int y, uint32_t w, uint32_t h, bool mirror, int alpha);
+void Render_CompWorldBegin();
+// restores the land layer saved by Render_CompWorldSaveLand; false when the
+// caller must draw the land (no CPU world, no saved layer, or valid == false)
+bool Render_CompWorldRestoreLand(bool valid);
+// view moved by (dx,dy) pixels only: shifted land in place, redraw the land pass, then save
+bool Render_CompWorldScrollLand(int dx, int dy);
+// sloped land tile in the CPU world pass, integer only; false: use DrawLandTileCmd
+// light: brightness at the top, right, bottom and left corners, 256 = 1.0
+bool Render_CompDrawLandTile(texture_handle_t tex, int x, int y, int rx, int ry, int rw, int rh,
+                             int drawMode, const uint16_t light[4]);
+// adds the scope's duration to a frame profile slot (13 art, 14 map blocks, 15 animations)
+struct CompLoadTimer
+{
+    int slot;
+    uint64_t t0;
+    explicit CompLoadTimer(int s);
+    ~CompLoadTimer();
+};
+void Render_CompWorldSaveLand();
+void Render_CompWorldEnd();
+#endif
+
 bool RenderAdd_SetTexture(RenderCmdList *cmdList, const SetTextureCmd &cmd);
 bool RenderAdd_SetFrameBuffer(RenderCmdList *cmdList, const SetFrameBufferCmd &cmd);
 bool RenderAdd_DrawQuad(RenderCmdList *cmdList, const DrawQuadCmd &cmd);

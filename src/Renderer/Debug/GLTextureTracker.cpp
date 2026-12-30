@@ -4,7 +4,7 @@
 #include "GLTextureTracker.h"
 #include <cstdint>
 
-#if defined(USE_GL3) || defined(USE_GLES) || defined(USE_GL1)
+#if (defined(USE_GL3) || defined(USE_GLES) || defined(USE_GL1)) && !defined(XUO_RENDER_COMPOSITING)
 
 #include <external/gfx/gfx.h>
 #include <common/logging/logging.h>

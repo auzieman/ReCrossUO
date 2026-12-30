@@ -19,6 +19,13 @@ void CRenderTexture::Draw(int x, int y, bool checktrans)
     if (Texture == RENDER_TEXTUREHANDLE_INVALID)
         return;
 
+#if defined(XUO_RENDER_COMPOSITING)
+    if (!checktrans)
+    {
+        Render_CompDrawSprite(Texture, x, y, Width, Height, false, -1);
+        return;
+    }
+#endif
     auto cmd = DrawQuadCmd{ Texture, x, y, Width, Height };
     static const bool trace = getenv("XUO_GL1_TRACE") != nullptr;
     if (trace)
@@ -67,6 +74,13 @@ void CRenderTexture::Draw(int x, int y, int width, int height, bool checktrans)
         height = Height;
     }
 
+#if defined(XUO_RENDER_COMPOSITING)
+    if (!checktrans && width == int(Width) && height == int(Height))
+    {
+        Render_CompDrawSprite(Texture, x, y, Width, Height, false, -1);
+        return;
+    }
+#endif
     auto cmd = DrawQuadCmd{ Texture,
                             x,
                             y,
@@ -132,6 +146,16 @@ void CRenderTexture::DrawTransparent(int x, int y, bool stencil)
         return;
     }
 
+#if defined(XUO_RENDER_COMPOSITING)
+    (void)stencil;
+    RenderAdd_SetBlend(
+        g_renderCmdList,
+        BlendStateCmd{ BlendFactor::BlendFactor_SrcAlpha,
+                       BlendFactor::BlendFactor_OneMinusSrcAlpha });
+    Render_CompDrawSprite(Texture, x, y, Width, Height, false, 64);
+    RenderAdd_DisableBlend(g_renderCmdList);
+    return;
+#endif
     auto cmd = DrawQuadCmd{ Texture, x, y, Width, Height, 1.f, 1.f, { 1.f, 1.f, 1.f, 0.25f } };
     RenderAdd_SetBlend(
         g_renderCmdList,

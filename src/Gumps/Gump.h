@@ -51,6 +51,10 @@ public:
     bool Minimized = false;
     bool FrameCreated = false;
     bool WantRedraw = false;
+#if defined(XUO_RENDER_COMPOSITING)
+    // AmigaOS: when the cached frame was last generated (g_Ticks)
+    uint32_t CompFrameTicks = 0;
+#endif
     bool WantUpdateContent = true;
     bool Blocked = false;
     bool LockMoving = false;

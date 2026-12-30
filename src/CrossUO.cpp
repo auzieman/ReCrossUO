@@ -1293,8 +1293,21 @@ void CGame::Process(bool rendering)
 
             if (rendering)
             {
+#if defined(XUO_RENDER_COMPOSITING)
+                extern uint64_t g_FrameProfileUs[20];
+                const uint64_t pf = SDL_GetPerformanceFrequency();
+                uint64_t pt0 = SDL_GetPerformanceCounter();
+                auto glap = [&](int slot) {
+                    const uint64_t t1 = SDL_GetPerformanceCounter();
+                    g_FrameProfileUs[slot] += (t1 - pt0) * 1000000u / pf;
+                    pt0 = t1;
+                };
+#else
+                auto glap = [](int) {};
+#endif
                 g_GameScreen.CalculateGameWindowBounds();
                 g_GameScreen.CalculateRenderList();
+                glap(8);
                 g_GameScreen.RenderListInitalized = true;
                 g_SelectedObject.Clear();
                 g_SelectedGameObjectHandle = 0;
@@ -1304,10 +1317,14 @@ void CGame::Process(bool rendering)
                     {
                         g_GameScreen.SelectObject();
                     }
+                    glap(9);
 
                     CGump::ProcessListing();
+                    glap(10);
                     g_GameScreen.PrepareContent();
+                    glap(11);
                     g_GameScreen.Render();
+                    glap(12);
 
 #if defined(XUO_ASSISTANT)
                     // selected-tile snapshot for the assistant's script API
@@ -1368,10 +1385,27 @@ void CGame::Process(bool rendering)
         g_SelectedObject.Clear();
         if (!g_GameWindow.IsMinimizedWindow())
         {
+#if defined(XUO_RENDER_COMPOSITING)
+            // per-phase frame time (logged with the compositing stats)
+            extern uint64_t g_FrameProfileUs[20];
+            const uint64_t f = SDL_GetPerformanceFrequency();
+            uint64_t t0 = SDL_GetPerformanceCounter();
+            auto lap = [&](int slot) {
+                const uint64_t t1 = SDL_GetPerformanceCounter();
+                g_FrameProfileUs[slot] += (t1 - t0) * 1000000u / f;
+                t0 = t1;
+            };
+            g_CurrentScreen->SelectObject();
+            lap(0);
+            g_CurrentScreen->PrepareContent();
+            CGump::ProcessListing();
+            g_CurrentScreen->Render();
+#else
             g_CurrentScreen->SelectObject();
             g_CurrentScreen->PrepareContent();
             CGump::ProcessListing();
             g_CurrentScreen->Render();
+#endif
         }
     }
 
@@ -1379,7 +1413,11 @@ void CGame::Process(bool rendering)
     if (removeUnusedTexturesTime < g_Ticks)
     {
         ClearUnusedTextures();
+#if defined(XUO_RENDER_COMPOSITING)
+        removeUnusedTexturesTime = g_Ticks + 1000; // budget checks once a second
+#else
         removeUnusedTexturesTime = g_Ticks + CLEAR_TEXTURES_DELAY;
+#endif
     }
 
     // web audio output: pump SoLoud's manual mix into the page's
@@ -1565,6 +1603,25 @@ void CGame::SaveLocalConfig(int serial)
 #endif
 }
 
+#if defined(XUO_RENDER_COMPOSITING)
+uint32_t Render_TextureMemoryKiB(); // RenderDraw_Compositing.cpp
+
+// AmigaOS: the texture cache is VRAM bitmaps. Keep it near what the view
+// needs: over budget, sprites unused for half a second go, without the
+// per-pass cap (the default GC drops at most 20 per list every 3 s, so a walk
+// through a town piles up thousands of bitmaps)
+static uint32_t TextureBudgetKiB()
+{
+    static uint32_t budget = 0;
+    if (budget == 0)
+    {
+        const char *mb = getenv("XUO_TEXTURE_BUDGET_MB");
+        budget = uint32_t((mb != nullptr && atoi(mb) > 0) ? atoi(mb) : 48) * 1024;
+    }
+    return budget;
+}
+#endif
+
 void CGame::ClearUnusedTextures()
 {
     if (g_GameState < GS_GAME)
@@ -1575,7 +1632,14 @@ void CGame::ClearUnusedTextures()
     g_MapManager.ClearUnusedBlocks();
     g_GumpManager.PrepareTextures();
 
-    g_Ticks -= CLEAR_TEXTURES_DELAY;
+#if defined(XUO_RENDER_COMPOSITING)
+    const bool overBudget = Render_TextureMemoryKiB() > TextureBudgetKiB();
+    const uint32_t idleDelay = overBudget ? 500 : CLEAR_TEXTURES_DELAY;
+#else
+    const bool overBudget = false;
+    const uint32_t idleDelay = CLEAR_TEXTURES_DELAY;
+#endif
+    g_Ticks -= idleDelay;
     void *lists[] = {
         &m_UsedLandList, &m_UsedStaticList, &m_UsedGumpList, &m_UsedTextureList, &m_UsedLightList
     };
@@ -1593,7 +1657,7 @@ void CGame::ClearUnusedTextures()
     {
         int count = 0;
         auto *list = (std::deque<CIndexObject *> *)lists[i];
-        int &maxCount = counts[i];
+        int maxCount = overBudget ? INT32_MAX : counts[i];
         for (auto it = list->begin(); it != list->end();)
         {
             CIndexObject *obj = *it;
@@ -1646,7 +1710,7 @@ void CGame::ClearUnusedTextures()
     }
 
     AdjustSoundEffects(g_Ticks);
-    g_Ticks += CLEAR_TEXTURES_DELAY;
+    g_Ticks += idleDelay;
 }
 
 void CGame::Connect()
@@ -4253,7 +4317,12 @@ CSprite *CGame::ExecuteGump(uint16_t id)
 #endif
         }
 
-        io.UserData = g_UOFileReader.ReadGump(io, id);
+        {
+#if defined(XUO_RENDER_COMPOSITING)
+            CompLoadTimer loadTimer{ 13 };
+#endif
+            io.UserData = g_UOFileReader.ReadGump(io, id);
+        }
         if (io.UserData != nullptr)
         {
             m_UsedGumpList.push_back(&g_Index.m_Gump[id]);
@@ -4280,7 +4349,12 @@ CSprite *CGame::ExecuteLandArt(uint16_t id)
             return nullptr;
         }
 
-        io.UserData = g_UOFileReader.ReadArt(id, io, false);
+        {
+#if defined(XUO_RENDER_COMPOSITING)
+            CompLoadTimer loadTimer{ 13 };
+#endif
+            io.UserData = g_UOFileReader.ReadArt(id, io, false);
+        }
         if (io.UserData != nullptr)
         {
             m_UsedLandList.push_back(&g_Index.m_Land[id]);
@@ -4314,7 +4388,12 @@ CSprite *CGame::ExecuteStaticArt(uint16_t id)
             return nullptr;
         }
 
-        io.UserData = g_UOFileReader.ReadArt(id, io, true);
+        {
+#if defined(XUO_RENDER_COMPOSITING)
+            CompLoadTimer loadTimer{ 13 };
+#endif
+            io.UserData = g_UOFileReader.ReadArt(id, io, true);
+        }
         if (io.UserData != nullptr)
         {
             auto *spr = (CSprite *)io.UserData;
@@ -4345,7 +4424,12 @@ CSprite *CGame::ExecuteTexture(uint16_t id)
             return nullptr;
         }
 
-        io.UserData = g_UOFileReader.ReadTexture(io);
+        {
+#if defined(XUO_RENDER_COMPOSITING)
+            CompLoadTimer loadTimer{ 13 };
+#endif
+            io.UserData = g_UOFileReader.ReadTexture(io);
+        }
         if (io.UserData != nullptr)
         {
             m_UsedTextureList.push_back(&g_Index.m_Texture[id]);
@@ -4642,6 +4726,14 @@ void CGame::DrawLandTexture(CLandObject *land, uint16_t color, int x, int y)
         }
 #if defined(USE_GL3) || defined(USE_GLES)
         const int arrayLayer = spr->Texture->ArtArrayPlace();
+#endif
+#if defined(XUO_RENDER_COMPOSITING)
+        if (Render_CompDrawLandTile(spr->Texture->Texture, x, y + (land->GetZ() * 4),
+                                    land->m_Rect.x, land->m_Rect.y, land->m_Rect.w,
+                                    land->m_Rect.h, drawMode, land->m_Light))
+        {
+            return;
+        }
 #endif
         DrawLandTileCmd cmd{
             // the texture the tile actually samples: the shared array once the

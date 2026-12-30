@@ -585,6 +585,18 @@ FS_PRIVATE void fs_append(fs_path &target, const fs_path &other)
         target.real_path = other.real_path;
         return;
     }
+#if defined(XUO_AMIGAOS)
+    if (other.real_path.find(':') != astr_t::npos)
+    {
+        target = other;
+        return;
+    }
+    if (target.real_path.back() == ':')
+    {
+        target.real_path += other.real_path;
+        return;
+    }
+#endif
     if (target.real_path.back() == '/' || other.real_path.front() == '/')
     {
         target.real_path += other.real_path;
@@ -810,9 +822,7 @@ FS_PRIVATE uint64_t fs_timestamp_write(const fs_path &path)
         return -1;
     if (stats.st_size == 0)
         return -1;
-#if defined(__APPLE__)
-    return static_cast<uint64_t>(stats.st_mtime);
-#elif defined(_WIN32)
+#if defined(__APPLE__) || defined(_WIN32) || defined(XUO_AMIGAOS)
     return static_cast<uint64_t>(stats.st_mtime);
 #else
     return static_cast<uint64_t>(stats.st_mtim.tv_sec);
@@ -832,6 +842,12 @@ FS_PRIVATE fs_path fs_directory(const fs_path &path)
         return { dir };
     }
 
+#if defined(XUO_AMIGAOS)
+    const char *volume = strrchr(name, ':');
+    if (volume != nullptr)
+        return { astr_t(name, volume - name + 1) };
+    return { "." };
+#endif
     return { name };
 }
 
@@ -882,9 +898,16 @@ FS_PRIVATE bool fs_path_change(const fs_path &path)
     return chdir(path.real_path.c_str()) == 0;
 }
 
+#if defined(XUO_AMIGAOS)
+extern "C" int xuo_amiga_program_dir(char *path, int size);
+#endif
+
 FS_PRIVATE fs_path fs_path_process()
 {
-#if defined(__APPLE__)
+#if defined(XUO_AMIGAOS)
+    char path[FS_MAX_PATH];
+    return fs_path_from(xuo_amiga_program_dir(path, sizeof(path)) ? path : "PROGDIR:");
+#elif defined(__APPLE__)
     char buf[FS_MAX_PATH];
     char exe[FS_MAX_PATH];
     uint32_t len = sizeof(exe);
@@ -1091,6 +1114,9 @@ FS_PRIVATE fs_path fs_path_appdata()
     // This branch stays first on purpose: emscripten may or may not define
     // __linux__, but it never provides the desktop data-dir semantics below.
     datadir = "/data";
+    path = fs_path_from(datadir);
+#elif defined(XUO_AMIGAOS)
+    datadir = "ENVARC:";
     path = fs_path_from(datadir);
 #elif defined(__linux__)
     // https://specifications.freedesktop.org/basedir-spec/basedir-spec-latest.html#introduction

@@ -264,6 +264,18 @@ bool CSoundManager::Init()
     // thread) and CSoundManager::Update pumps its mix() into the page's
     // AudioContext through a SharedArrayBuffer ring
     web_audio_init();
+#elif defined(XUO_AMIGAOS)
+    // XUO_NO_AUDIO: null driver, nothing mixes (measures the audio thread's
+    // share of the CPU)
+    if (getenv("XUO_NO_AUDIO") != nullptr)
+    {
+        s_backend.init(Soloud::CLIP_ROUNDOFF, Soloud::NULLDRIVER);
+        Info(Client, "sound: XUO_NO_AUDIO set, null driver");
+    }
+    else
+    {
+        s_backend.init();
+    }
 #else
     s_backend.init();
 #endif
@@ -469,9 +481,27 @@ bool CSoundManager::IsPlayingNormalMusic()
     return s_backend.isValidVoiceHandle(s_Music[0]);
 }
 
+#if defined(XUO_AMIGAOS) && !defined(__SPE__)
+extern "C" int xuo_amiga_check_cpu(void); // 2: classic build on the A1222's e500
+#endif
+
 void CSoundManager::PlayMP3(const char *fileName, int index, bool loop, bool warmode)
 {
     SOUND_DEBUG_TRACE;
+#if defined(XUO_AMIGAOS) && !defined(__SPE__)
+    // the MP3 decoder is floating point all the way through: on an A1222
+    // running the classic build every one of those instructions traps, and
+    // the login music alone took the whole CPU (the board looked frozen).
+    // So on the e500 music is off unless asked for (XUO_MUSIC); machines
+    // with a real FPU (X5000, X1000, Sam, Pegasos II) play it as usual
+    static const bool s_music = xuo_amiga_check_cpu() != 2 || getenv("XUO_MUSIC") != nullptr;
+    if (!s_music)
+    {
+        Info(Client, "music off on the A1222 classic build (set XUO_MUSIC to play %s)",
+             fileName ? fileName : "?");
+        return;
+    }
+#endif
     int cur = warmode ? 1 : 0;
     int old = warmode ? 0 : 1;
     // music DATA lane: complete the mp3 through the stream-file registry

@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2016 Hotride
 
 #include "RenderWorldObject.h"
+#include <cstdlib>
 #include "Constants.h"
 #include "GameObjects/MapBlock.h"
 #include "Managers/ConfigManager.h"
@@ -52,7 +53,15 @@ CRenderWorldObject::~CRenderWorldObject()
 
 bool CRenderWorldObject::ProcessAlpha(int maxAlpha, int step)
 {
+#if defined(XUO_RENDER_COMPOSITING)
+    // AmigaOS: roofs and upper floors pop in and out at once, like the old
+    // client. A fade re-blends every faded sprite on the CPU for ten frames
+    // and turns most of the view into damage
+    static const bool fades = getenv("XUO_COMP_FADES") != nullptr;
+    if (!fades || !g_ConfigManager.RemoveOrCreateObjectsWithBlending)
+#else
     if (!g_ConfigManager.RemoveOrCreateObjectsWithBlending)
+#endif
     {
         m_DrawTextureColor[3] = (uint8_t)maxAlpha;
 

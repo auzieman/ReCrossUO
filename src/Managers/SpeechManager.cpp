@@ -94,7 +94,8 @@ bool CSpeechManager::LoadSpeech()
     {
         Info(Client, "loading speech from UOP");
         reader.Move(2);
-        auto mainData = reader.Size >= 2 ? reader.ReadWStringLE(reader.Size - 2) : wstr_t();
+        const size_t codeUnits = (reader.Size - 2) / sizeof(uint16_t);
+        auto mainData = codeUnits ? reader.ReadWStringLE(codeUnits) : wstr_t();
         std::vector<wstr_t> list;
         wstr_t temp;
         for (const auto &c : mainData)

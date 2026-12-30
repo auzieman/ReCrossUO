@@ -37,6 +37,12 @@ set(renderer_src
   Renderer/RenderInternal.cpp
   Renderer/RenderTypes.cpp
 )
+if (XUO_RENDER_COMPOSITING)
+  list(APPEND renderer_src
+    Renderer/RenderDraw_Compositing.cpp
+    Renderer/AmigaOS/amicomp.c
+  )
+endif()
 
 set(gui_src
   GUI/BaseGUI.cpp

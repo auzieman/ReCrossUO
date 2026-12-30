@@ -73,6 +73,25 @@ std::vector<uint16_t> uo_art_pixels(
     }
     const le_u16 *P = (const le_u16 *)artBlock->data();
 #else
+#if defined(XUO_AMIGAOS)
+    // AmigaOS: a file-backed art pack keeps the blocks on disk; read this
+    // one into a local holder and walk it from there
+    std::vector<uint8_t> artHolder;
+    const bool artFromDisk =
+        io.UopBlock != nullptr && g_FileManager.m_ArtLegacyMUL.IsFileBacked();
+    if (artFromDisk)
+    {
+        artHolder = g_FileManager.m_ArtLegacyMUL.GetData(io.UopBlock);
+        if (artHolder.empty())
+        {
+            Warning(Data, "uo_art_pixels could not read art block %u", id);
+            return {};
+        }
+    }
+    const uint8_t *artBase =
+        artFromDisk ? artHolder.data() : reinterpret_cast<const uint8_t *>(io.Address);
+    if (!artFromDisk)
+#endif
     // native: io.Address must land inside the backing mapped file (art.mul or
     // artLegacyMUL.uop). A corrupt/streamed idx entry bakes a wild pointer:
     // dereferencing it segfaults outside every vfs trap range (unrecoverable,
@@ -101,7 +120,11 @@ std::vector<uint16_t> uo_art_pixels(
             return {};
         }
     }
+#if defined(XUO_AMIGAOS)
+    const le_u16 *P = (const le_u16 *)artBase;
+#else
     const le_u16 *P = (const le_u16 *)io.Address;
+#endif
 #endif
     uint16_t color = io.Color;
     std::vector<uint16_t> pixels;
@@ -188,6 +211,8 @@ std::vector<uint16_t> uo_art_pixels(
             // from the block header
 #if defined(XUO_EMSC)
             const le_u16 *ptr = reinterpret_cast<const le_u16 *>(artBlock->data() + 4);
+#elif defined(XUO_AMIGAOS)
+            const le_u16 *ptr = (const le_u16 *)(artBase + 4);
 #else
             const le_u16 *ptr = (const le_u16 *)(io.Address + 4);
 #endif
@@ -215,7 +240,11 @@ std::vector<uint16_t> uo_art_pixels(
             const uint8_t *blockStart = artBlock->data();
             const uint8_t *blockEnd = artBlock->data() + artBlock->size();
 #else
+#if defined(XUO_AMIGAOS)
+            const uint8_t *blockStart = artBase;
+#else
             const uint8_t *blockStart = (const uint8_t *)io.Address;
+#endif
             // client-era idx entries can understate the block size; the
             // original decoder silently over-read within the mapping. Clamp
             // the readable range to the containing file instead of trusting
@@ -231,6 +260,12 @@ std::vector<uint16_t> uo_art_pixels(
                     blockEnd = std::max(blockEnd, (const uint8_t *)f->Start + f->Size);
                 }
             }
+#if defined(XUO_AMIGAOS)
+            if (artFromDisk)
+            {
+                blockEnd = artHolder.data() + artHolder.size();
+            }
+#endif
 #endif
             auto readOutOfBounds = [&blockStart, &blockEnd](const void *p, size_t size)
             { return p < blockStart || (const uint8_t *)p + size > blockEnd; };
@@ -391,7 +426,16 @@ std::vector<uint16_t> uo_gump_pixels(CIndexObject &io)
     const uint8_t *dataStart = nullptr;
 
     const auto *uopBlock = io.UopBlock;
-    if (uopBlock != nullptr && uopBlock->Flags != 0)
+#if defined(XUO_AMIGAOS)
+    // a file-backed gump pack (AmigaOS) reads every block from disk, stored
+    // ones included: the decode lane handles both ([width][height] + rows)
+    const bool gumpDecode =
+        uopBlock != nullptr &&
+        (uopBlock->Flags != 0 || g_FileManager.m_GumpartLegacyMUL.IsFileBacked());
+#else
+    const bool gumpDecode = uopBlock != nullptr && uopBlock->Flags != 0;
+#endif
+    if (gumpDecode)
     {
         // compressed gump entries do not carry [width][height] in the mapped
         // payload: decode the block and parse the picture from the buffer,
@@ -501,7 +545,7 @@ std::vector<uint16_t> uo_gump_pixels(CIndexObject &io)
     // point straight into the mapping). Statement-for-statement the same
     // tail HEAD ran after the EMSC region's #endif; the restructure only
     // moved it into the #else arm to give web its own lanes.
-    dataStart = uopBlock != nullptr && uopBlock->Flags != 0 ?
+    dataStart = gumpDecode ?
                     decoded.data() + 8 :
                     reinterpret_cast<const uint8_t *>(io.Address);
 #endif

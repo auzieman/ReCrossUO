@@ -126,8 +126,12 @@ bool CGameWindow::OnCreate()
 {
     if (!Render_Init(m_window))
     {
+#if defined(XUO_RENDER_COMPOSITING)
+        Error(Client, "error initializing graphics.library compositing");
+#else
         Error(Client, "error initializing OpenGL");
         ShowMessage("Error initializing OpenGL", "Error");
+#endif
         return false;
     }
 
@@ -1435,6 +1439,7 @@ bool CGameWindow::Create(const char *title, bool showCursor, int width, int heig
 #if defined(USE_GL1)
     const enum glctx_flavor flavor = GLCTX_FLAVOR_NONE;
     glctx_mark_flavor(flavor);
+    win_gfx_context_attrbutes(false);
 #elif defined(USE_GL3) && !defined(XUO_GL_RUNTIME)
     const enum glctx_flavor flavor = GLCTX_FLAVOR_GL3;
     glctx_mark_flavor(flavor);
@@ -1446,6 +1451,7 @@ bool CGameWindow::Create(const char *title, bool showCursor, int width, int heig
 #else
     const enum glctx_flavor flavor = glctx_probe(preferred);
 #endif
+#if !defined(USE_GL1)
     if (flavor == GLCTX_FLAVOR_NONE)
     {
         SDL_ShowSimpleMessageBox(
@@ -1464,6 +1470,7 @@ bool CGameWindow::Create(const char *title, bool showCursor, int width, int heig
         glctx_caps_get()->version_major,
         glctx_caps_get()->version_minor,
         glctx_caps_get()->is_es ? " ES" : "");
+#endif
 #if defined(XUO_EMSC)
     web_watch_webgl_context();
     web_hook_webgl_events();
@@ -1471,7 +1478,13 @@ bool CGameWindow::Create(const char *title, bool showCursor, int width, int heig
 
     m_Size.Width = width;
     m_Size.Height = height;
+#if defined(XUO_RENDER_COMPOSITING)
+    // graphics.library compositing draws into the plain Intuition window;
+    // an OpenGL window would make SDL load ogles2
+    Uint32 window_flags = SDL_WINDOW_RESIZABLE;
+#else
     Uint32 window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_OPENGL;
+#endif
 #if defined(XUO_EMSC)
     // the renderer asks for the attributes of the WebGL2 context the
     // emscripten bootstrap already created and made current on the canvas, so

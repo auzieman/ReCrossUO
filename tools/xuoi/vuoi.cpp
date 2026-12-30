@@ -298,7 +298,11 @@ static int vuoi_embed_record()
     printf("\n");
     printf("#include \"vfs_manifest.h\"\n");
     printf("\n");
-    printf("static const std::vector<vfs_embedded_entry> s_entries = {\n");
+    printf("// Keep the generated literals in static storage. The initializer-list\n");
+    printf("// temporary of thousands of std::strings can overflow small native stacks.\n");
+    printf("struct ManifestLiteral\n{\n");
+    printf("    uint64_t hash;\n    const char *pack;\n    const char *name;\n};\n\n");
+    printf("static constexpr std::initializer_list<ManifestLiteral> s_literals = {\n");
     for (const auto &entry : entries)
     {
         if (entry.hash != 0)
@@ -311,7 +315,12 @@ static int vuoi_embed_record()
     printf("\n");
     printf("const std::vector<vfs_embedded_entry> &vfs_manifest_embedded()\n");
     printf("{\n");
-    printf("    return s_entries;\n");
+    printf("    static const auto entries = [] {\n");
+    printf("        std::vector<vfs_embedded_entry> result;\n");
+    printf("        result.reserve(s_literals.size());\n");
+    printf("        for (const auto &entry : s_literals)\n");
+    printf("            result.push_back({ entry.hash, entry.pack, entry.name });\n");
+    printf("        return result;\n    }();\n    return entries;\n");
     printf("}\n");
     fprintf(stderr, "embed-record: %zu entries, %zu skipped\n", entries.size(), skipped);
     return 0;

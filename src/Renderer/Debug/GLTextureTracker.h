@@ -21,7 +21,7 @@
 
 #pragma once
 
-#if defined(USE_GL3) || defined(USE_GLES) || defined(USE_GL1)
+#if (defined(USE_GL3) || defined(USE_GLES) || defined(USE_GL1)) && !defined(XUO_RENDER_COMPOSITING)
 
 // installs the wrappers; call once after the GL loader is initialized
 void GLTextureTracker_Install();

@@ -60,6 +60,12 @@ void CBaseScreen::Render()
     g_ScreenshotBuilder.GPUDataReady();
 #else
     Render_GL1EndDraw();
+#if defined(XUO_RENDER_COMPOSITING)
+    // compositing runs every command at once, so the frame's text sprites
+    // are done with here; without this the pool kept every one (~2 textures
+    // a frame, never freed)
+    g_FontManager.ClearTextSpritePool();
+#endif
 #endif // #if defined(USE_GL3) || defined(USE_GLES)
 }
 

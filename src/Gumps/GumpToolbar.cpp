@@ -83,7 +83,7 @@ void CGumpToolbar::UpdateContent()
         {
             txt->Color = 0x44;
         }
-        txt->CreateTextureW(1, std::to_wstring(count));
+        txt->CreateTextureW(1, wstr_from(int(count))); // not std::to_wstring (clib4 vswprintf crash)
         x_p += 42;
     }
 }

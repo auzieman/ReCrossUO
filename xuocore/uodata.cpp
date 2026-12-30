@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <inttypes.h>
 #include <unordered_set>
+#include <new>
 
 #include <external/zlib_amalg.h>
 #include <external/cbase64.h>
@@ -27,6 +28,14 @@
 #include <common/utils.h>
 #include <common/fs.h>
 #include <common/checksum.h>
+
+// AmigaOS: the large asset packs stay on disk and their blocks are read when
+// used (the A1222 has 2 GB and no demand paging for file mappings)
+#if defined(XUO_AMIGAOS)
+#define XUO_AMIGA_FILE_BACKED true
+#else
+#define XUO_AMIGA_FILE_BACKED false
+#endif
 
 // FIXME: Animation data: group and direction are protected and can be refactored
 #define ANIMATION_DEBUG 0
@@ -535,6 +544,42 @@ static bool DecompressBlock(const UopFileEntry *block, uint8_t *dst, uint8_t *sr
     return true;
 }
 
+#if defined(XUO_AMIGAOS)
+// AmigaOS: a file-backed pack keeps its payloads on disk; one block's bytes
+// ([at, at+len) of the pack file) are read on demand into dst
+static bool AmigaUopRead(CUopMappedFile &file, uint64_t at, size_t len, std::vector<uint8_t> &dst)
+{
+    if (at > uint64_t(file.Size) || uint64_t(len) > uint64_t(file.Size) - at)
+    {
+        return false;
+    }
+    dst.resize(len);
+    return len == 0 || file.FilePread(at, dst.data(), len) == len;
+}
+
+// the stored (compressed) payload of an animation frame block, read from the
+// file-backed pack into a buffer reused by the next decode (decodes are
+// synchronous on the loader thread that calls them)
+static uint8_t *AmigaAnimationPayload(const UopFileEntry *block, int fileId)
+{
+    static thread_local std::vector<uint8_t> payload;
+    auto &file = g_FileManager.m_AnimationFrame[fileId];
+    const uint64_t at = block->Offset + block->MetadataSize;
+    const size_t len = block->CompressedSize;
+    if (!file.IsFileBacked() || len == 0 || at > uint64_t(file.Size) ||
+        uint64_t(len) > uint64_t(file.Size) - at)
+    {
+        return nullptr;
+    }
+    payload.resize(len);
+    if (file.FilePread(at, payload.data(), len) != len)
+    {
+        return nullptr;
+    }
+    return payload.data();
+}
+#endif
+
 static bool UopDecompressBlock(const UopFileEntry *block, uint8_t *dst, int fileId)
 {
     assert(block);
@@ -548,6 +593,9 @@ static bool UopDecompressBlock(const UopFileEntry *block, uint8_t *dst, int file
         return false;
     }
     return DecompressBlock(block, dst, payload->data());
+#elif defined(XUO_AMIGAOS)
+    uint8_t *src = AmigaAnimationPayload(block, fileId);
+    return src != nullptr && DecompressBlock(block, dst, src);
 #else
     uint8_t *src =
         g_FileManager.m_AnimationFrame[fileId].Start + block->Offset + block->MetadataSize;
@@ -570,6 +618,9 @@ static bool UopDecompressBlockBwt(const UopFileEntry *block, std::vector<uint8_t
         return false;
     }
     return DecompressBlockBwt(block, dst, payload->data());
+#elif defined(XUO_AMIGAOS)
+    uint8_t *src = AmigaAnimationPayload(block, fileId);
+    return src != nullptr && DecompressBlockBwt(block, dst, src);
 #else
     uint8_t *src =
         g_FileManager.m_AnimationFrame[fileId].Start + block->Offset + block->MetadataSize;
@@ -590,6 +641,17 @@ std::vector<uint8_t> CUopMappedFile::GetMeta(const UopFileEntry *block)
     }
     return std::vector<uint8_t>(range->begin(), range->begin() + block->MetadataSize);
 #else
+#if defined(XUO_AMIGAOS)
+    if (FileBacked)
+    {
+        std::vector<uint8_t> dst;
+        if (!AmigaUopRead(*this, block->Offset, block->MetadataSize, dst))
+        {
+            dst.clear();
+        }
+        return dst;
+    }
+#endif
     // streaming: resolve the metadata range before reading it (same pre-resolve
     // as GetRaw/GetData; the trap remains the safety net for raw-pointer reads)
     vfs_ensure_range(Start, size_t(block->Offset), size_t(block->MetadataSize));
@@ -612,6 +674,18 @@ std::vector<uint8_t> CUopMappedFile::GetRaw(const UopFileEntry *block)
     }
     return *payload;
 #else
+#if defined(XUO_AMIGAOS)
+    if (FileBacked)
+    {
+        std::vector<uint8_t> dst;
+        if (!AmigaUopRead(
+                *this, block->Offset + block->MetadataSize, block->CompressedSize, dst))
+        {
+            dst.clear();
+        }
+        return dst;
+    }
+#endif
     // streaming: resolve the block's byte range before reading it (no-op
     // when the range is present or streaming is disabled); the trap remains
     // the safety net for raw-pointer reads
@@ -655,9 +729,34 @@ std::vector<uint8_t> CUopMappedFile::GetData(const UopFileEntry *block)
     dst.clear();
     return dst;
 #else
+#if defined(XUO_AMIGAOS)
+    std::vector<uint8_t> stored;
+    uint8_t *src = nullptr;
+    if (FileBacked)
+    {
+        if (!AmigaUopRead(
+                *this, block->Offset + block->MetadataSize, block->CompressedSize, stored))
+        {
+            return {};
+        }
+        if (block->Flags == 0)
+        {
+            stored.resize(block->DecompressedSize); // the native memcpy+zero tail
+            return stored;
+        }
+        src = stored.data();
+    }
+    else
+    {
+        vfs_ensure_range(
+            Start, size_t(block->Offset + block->MetadataSize), size_t(block->CompressedSize));
+        src = Start + block->Offset + block->MetadataSize;
+    }
+#else
     vfs_ensure_range(
         Start, size_t(block->Offset + block->MetadataSize), size_t(block->CompressedSize));
     uint8_t *src = Start + block->Offset + block->MetadataSize;
+#endif
     if (block->Flags == 3)
     {
         std::vector<uint8_t> dst;
@@ -699,12 +798,43 @@ static const char *anim_mul_file_name(int fileIndex)
 bool CFileManager::Load()
 {
     DBG_ANIM("Animation debugging tracing enabled");
+#if defined(XUO_AMIGAOS)
+    // Prepare the mutable animation table before the large UOP and MUL
+    // mappings put pressure on the AmigaOS allocator.
+    if (m_AnimdataMul.Load(UOFilePath("animdata.mul")))
+    {
+        Info(Data, "allocating animation table (%zu bytes)", m_AnimdataMul.Size);
+        g_Data.m_Anim.reserve(m_AnimdataMul.Size);
+        Info(Data, "copying animation table");
+        g_Data.m_Anim.assign(m_AnimdataMul.Start, m_AnimdataMul.Start + m_AnimdataMul.Size);
+        m_AnimdataMul.Unload();
+        Info(Data, "animation table ready");
+    }
+    else
+    {
+        Warning(Data, "could not load 'animdata.mul' - using a zeroed anim data table");
+        g_Data.m_Anim.assign(0x10000, 0);
+    }
+    // Initialize the map tables while the same early allocation window is
+    // available. CreateBlockTable fills them after their data is mapped.
+    for (int map = 0; map < MAX_MAPS_COUNT; ++map)
+    {
+        const int width = g_MapSize[map].Width / 8;
+        const int height = g_MapSize[map].Height / 8;
+        if (width > 0 && height > 0)
+        {
+            m_BlockData[map].resize(size_t(width) * size_t(height));
+        }
+    }
+#endif
     if (s_ClientVersion >= CV_7000)
     {
         g_FileManager.UopReadAnimations();
     }
 
+#if !defined(XUO_AMIGAOS) || !defined(__SPE__)
     g_Index.m_Animations.reserve(2 * 1024);
+#endif
     bool r = false;
     const bool useUop =
         s_ClientVersion >= VERSION(7, 0, 0, 0) && UopLoadFile(m_MainMisc, "MainMisc.uop");
@@ -744,7 +874,11 @@ bool CFileManager::Load()
             continue;
         }
         m_AnimIdx[i].Load(UOFilePath("anim%i.idx", i));
+#if defined(XUO_AMIGAOS)
+        AmigaOpenAnimMul(i, UOFilePath("%s", ANIM_MUL_FILE_NAMES[i]));
+#else
         m_AnimMul[i].Load(UOFilePath("%s", ANIM_MUL_FILE_NAMES[i]));
+#endif
     }
 
     // map/statics/dif files exist for maps 0-5 only; these arrays are sized
@@ -756,7 +890,7 @@ bool CFileManager::Load()
             char uopMapName[64];
             snprintf(uopMapName, sizeof(uopMapName) - 1, "map%dLegacyMUL.uop", i);
             // pattern: "build/map%dlegacymul/%08d.dat"
-            if (!UopLoadFile(m_MapUOP[i], uopMapName))
+            if (!UopLoadFile(m_MapUOP[i], uopMapName, false, XUO_AMIGA_FILE_BACKED))
             {
                 m_MapMul[i].Load(UOFilePath("map%d.mul", i));
             }
@@ -821,6 +955,7 @@ bool CFileManager::Load()
     }
 #endif
 
+#if !defined(XUO_AMIGAOS)
     if (!m_AnimdataMul.Size)
     {
         // the client tolerates a missing animdata.mul: it boots with a
@@ -860,6 +995,7 @@ bool CFileManager::Load()
     {
         g_Data.m_Anim.resize(0x10000);
     }
+#endif
 #endif
     LoadTiledata();
     LoadIndexFiles();
@@ -934,6 +1070,12 @@ bool CFileManager::LoadCommon()
     // cannot hold the ~190MB image next to the other install files, and the
     // MUL reads go through the streamed file directly
     m_AnimMul[0].Unload();
+#elif defined(XUO_AMIGAOS)
+    if (!AmigaOpenAnimMul(0, UOFilePath("anim.mul")) && s_ClientVersion < CV_7000)
+    {
+        Warning(Data, "file load: required anim.mul missing or empty");
+        return false;
+    }
 #else
     if (!m_AnimMul[0].Load(UOFilePath("anim.mul")))
     {
@@ -947,10 +1089,12 @@ bool CFileManager::LoadCommon()
         }
     }
 #endif
+#if !defined(XUO_AMIGAOS)
     if (!m_AnimdataMul.Load(UOFilePath("animdata.mul")))
     {
         Warning(Data, "file load: animdata.mul missing/failed (line 43) - tolerated");
     }
+#endif
     if (!m_HuesMul.Load(UOFilePath("hues.mul")))
     {
         Warning(Data, "file load: required file missing/failed (line 48)");
@@ -974,7 +1118,11 @@ bool CFileManager::LoadCommon()
             return false;
         }
     }
+#if defined(XUO_AMIGAOS)
+    if (!m_TextureMul.LoadFileBacked(UOFilePath("texmaps.mul")))
+#else
     if (!m_TextureMul.Load(UOFilePath("texmaps.mul")))
+#endif
     {
 #if defined(XUO_EMSC)
         // stream-file lane: a plan that keeps texmaps.mul as streamable
@@ -1093,7 +1241,7 @@ static bool SoundPlanEntryVisit(const VfsAsset &asset, void *ctx)
 // write. Per-block products skip the download entirely (planned index).
 bool CFileManager::EnsureSoundIndex()
 {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (m_SoundLegacyMUL.Loaded())
 #else
     if (m_SoundLegacyMUL.Start != nullptr)
@@ -1116,7 +1264,7 @@ bool CFileManager::EnsureSoundIndex()
             }
         }
     }
-    if (!UopLoadFile(m_SoundLegacyMUL, "soundLegacyMUL.uop"))
+    if (!UopLoadFile(m_SoundLegacyMUL, "soundLegacyMUL.uop", false, XUO_AMIGA_FILE_BACKED))
     {
         return false;
     }
@@ -1139,7 +1287,7 @@ bool CFileManager::LoadWithUop()
 
     //Try to use map uop files first, if we can, we will use them.
     // pattern: "build/artlegacymul/%08d.tga"
-    if (!UopLoadFile(m_ArtLegacyMUL, "artLegacyMUL.uop"))
+    if (!UopLoadFile(m_ArtLegacyMUL, "artLegacyMUL.uop", false, XUO_AMIGA_FILE_BACKED))
     {
         if (!m_ArtIdx.Load(UOFilePath("artidx.mul")))
         {
@@ -1158,7 +1306,7 @@ bool CFileManager::LoadWithUop()
     // BWT-compressed source cannot be split into block assets), so the
     // boot-time load reads zeros: fetch the archive once, then retry the
     // load before falling back to the legacy muls (mirrors EnsureSoundIndex)
-    bool gumpartLoaded = UopLoadFile(m_GumpartLegacyMUL, "gumpartLegacyMUL.uop");
+    bool gumpartLoaded = UopLoadFile(m_GumpartLegacyMUL, "gumpartLegacyMUL.uop", false, XUO_AMIGA_FILE_BACKED);
     if (!gumpartLoaded && vfs_enabled() && !m_GumpartLazyTried)
     {
         m_GumpartLazyTried = true;
@@ -1169,7 +1317,7 @@ bool CFileManager::LoadWithUop()
                 Data,
                 "gumpart pack materialized in %.1fs",
                 std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count());
-            gumpartLoaded = UopLoadFile(m_GumpartLegacyMUL, "gumpartLegacyMUL.uop");
+            gumpartLoaded = UopLoadFile(m_GumpartLegacyMUL, "gumpartLegacyMUL.uop", false, XUO_AMIGA_FILE_BACKED);
         }
         else
         {
@@ -1197,7 +1345,7 @@ bool CFileManager::LoadWithUop()
     }
 
     // pattern: "build/soundlegacymul/%08d.dat"
-    if (!UopLoadFile(m_SoundLegacyMUL, "soundLegacyMUL.uop"))
+    if (!UopLoadFile(m_SoundLegacyMUL, "soundLegacyMUL.uop", false, XUO_AMIGA_FILE_BACKED))
     {
         // streaming shapes, in order:
         //  - per-block products: the plan carries every block's hash, so the
@@ -1275,10 +1423,12 @@ bool CFileManager::LoadWithUop()
     // animdata has no UOP home: the product ships it as a loose file and
     // Load() aborts without it (streamed installs: it travels in the web
     // subset - the anim*.mul exclusion only covers the legacy animation set)
+#if !defined(XUO_AMIGAOS)
     if (!m_AnimdataMul.Load(UOFilePath("animdata.mul")))
     {
         Warning(Data, "LoadWithUop: animdata.mul missing (line 6) - tolerated");
     }
+#endif
 
     /* These files are not used by the latest client version, 7.0.52.2
 	if (!m_tileart.Load(UOFilePath("tileart.uop")))
@@ -1334,6 +1484,15 @@ void CFileManager::Unload()
 
     m_LangcodeIff.Unload();
 
+#if defined(XUO_AMIGAOS)
+    for (int i = 0; i < countof(m_AnimFile); i++)
+    {
+        if (m_AnimFile[i])
+            fs_close(m_AnimFile[i]);
+        m_AnimFile[i] = nullptr;
+        m_AnimFileSize[i] = 0;
+    }
+#endif
     for (int i = 0; i < countof(m_AnimIdx); i++)
     {
         m_AnimIdx[i].Unload();
@@ -1409,12 +1568,22 @@ void CFileManager::UopReadAnimations()
         snprintf(name, sizeof(name), "AnimationFrame%d.uop", i + 1);
         auto &file = m_AnimationFrame[i];
         DBG_ANIM("Reading %s", name);
+#if defined(XUO_AMIGAOS)
+        // ~630MB of frame packs: only their tables are read, each frame
+        // block is fetched from disk when its animation is decoded
+        UopLoadFile(file, name, false, true);
+#else
         UopLoadFile(file, name);
+#endif
     }
 
     char filename[200];
     const char *pattern = "build/animationlegacyframe/%06d/%02d.bin";
+    // GCC 6's AmigaOS SPE build throws bad_alloc in unordered_map::reserve
+    // here. The animation index also builds correctly with normal map growth.
+#if !defined(XUO_AMIGAOS) || !defined(__SPE__)
     g_Index.m_AnimationGroupFile.reserve(16 * 1024);
+#endif
     // streamed installs: blocks that never materialized are missing from the
     // mapped tables (their slots carry Offset == 0 and UopLoadFile skips
     // them), but the plan knows every block. Reconstruct the entry and
@@ -1751,7 +1920,8 @@ void CFileManager::LoadStringDictionary()
     }
 }
 
-bool CFileManager::UopLoadFile(CUopMappedFile &file, const char *uopFilename, bool dumpInfo)
+bool CFileManager::UopLoadFile(
+    CUopMappedFile &file, const char *uopFilename, bool dumpInfo, bool fileBacked)
 {
     auto path{ UOFilePath(uopFilename) };
     // the managed install materializes lowercase names (aops plans lowercase
@@ -1775,7 +1945,13 @@ bool CFileManager::UopLoadFile(CUopMappedFile &file, const char *uopFilename, bo
         }
     }
 
-    if (!file.Load(path))
+#if defined(XUO_AMIGAOS)
+    const bool loaded = fileBacked ? file.LoadFileBacked(path) : file.Load(path);
+#else
+    (void)fileBacked;
+    const bool loaded = file.Load(path);
+#endif
+    if (!loaded)
     {
         return false;
     }
@@ -2051,6 +2227,29 @@ bool CFileManager::UopLoadFile(CUopMappedFile &file, const char *uopFilename, bo
 }
 
 
+#if defined(XUO_AMIGAOS)
+bool CFileManager::AmigaOpenAnimMul(int index, const fs_path &path)
+{
+    if (m_AnimFile[index])
+        fs_close(m_AnimFile[index]);
+    m_AnimFile[index] = fs_open(fs_insensitive(path), FS_READ);
+    m_AnimFileSize[index] = 0;
+    if (m_AnimFile[index] && fseek(m_AnimFile[index], 0, SEEK_END) == 0)
+        m_AnimFileSize[index] = ftell(m_AnimFile[index]);
+    if (m_AnimFileSize[index] <= 0)
+    {
+        if (m_AnimFile[index])
+            fs_close(m_AnimFile[index]);
+        m_AnimFile[index] = nullptr;
+        m_AnimFileSize[index] = 0;
+        return false;
+    }
+    Info(Data, "%s: reading records on demand (%ld bytes on disk)", fs_path_ascii(path),
+         m_AnimFileSize[index]);
+    return true;
+}
+#endif
+
 bool CFileManager::IsMulFileOpen(int idx) const
 {
     if (idx < 0 || idx >= countof(m_AnimMul))
@@ -2066,7 +2265,11 @@ bool CFileManager::IsMulFileOpen(int idx) const
         return name != nullptr && vfs_stream_file_available(name);
     }
 #endif
+#if defined(XUO_AMIGAOS)
+    return m_AnimFile[idx] != nullptr;
+#else
     return m_AnimMul[idx].Start != 0;
+#endif
 }
 
 uint8_t *CFileManager::MulReadAnimationData(const AnimationDirection &direction) const
@@ -2090,6 +2293,23 @@ uint8_t *CFileManager::MulReadAnimationData(const AnimationDirection &direction)
     }
     return result;
 #else
+    if (direction.FileIndex >= countof(m_AnimMul))
+        return nullptr;
+#if defined(XUO_AMIGAOS)
+    {
+        FILE *fp = m_AnimFile[direction.FileIndex];
+        const auto fileSize = uint64_t(m_AnimFileSize[direction.FileIndex]);
+        const auto offset = uint64_t(direction.Address);
+        const auto size = uint64_t(direction.Size);
+        if (!fp || size == 0 || size > sizeof(m_AnimReadBuffer) || offset > fileSize ||
+            size > fileSize - offset)
+            return nullptr;
+        if (fseek(fp, long(offset), SEEK_SET) != 0 ||
+            fread(m_AnimReadBuffer, 1, size_t(size), fp) != size)
+            return nullptr;
+        return m_AnimReadBuffer;
+    }
+#endif
     auto &file = m_AnimMul[direction.FileIndex];
     // web streaming hardening: a bogus/unlanded index entry used to hand out
     // a pointer outside the mapping; the palette/frame reads in
@@ -2410,7 +2630,8 @@ void CFileManager::LoadIndexFiles()
     MulReadIndexFile(
         m_TextureIdx.Size / sizeof(TexIdxBlock),
         [&](int i) { return &g_Index.m_Texture[i]; },
-        (size_t)m_TextureMul.Start,
+        // file-backed (AmigaOS): Start is the reader window, entries are offsets
+        m_TextureMul.IsFileBacked() ? size_t(0) : (size_t)m_TextureMul.Start,
         TexturePtr,
         [&TexturePtr]() { return ++TexturePtr; });
     MulReadIndexFile(
@@ -2475,7 +2696,9 @@ void CFileManager::LoadIndexFiles()
                 // file-backed pack: the address is the payload's file offset
                 index.Address = size_t(block->Offset + block->MetadataSize);
 #else
-                index.Address = size_t(file.Start + block->Offset + block->MetadataSize);
+                index.Address = file.IsFileBacked() ?
+                                    size_t(block->Offset + block->MetadataSize) :
+                                    size_t(file.Start + block->Offset + block->MetadataSize);
 #endif
                 index.DataSize = block->DecompressedSize;
                 index.UopBlock = block;
@@ -2558,6 +2781,19 @@ const uint8_t *uo_sound_block_data(
     CIndexSound &is, std::vector<uint8_t> &fetched, size_t &blockSize)
 {
 #if !defined(XUO_EMSC)
+#if defined(XUO_AMIGAOS)
+    if (is.UopBlock != nullptr && g_FileManager.m_SoundLegacyMUL.IsFileBacked())
+    {
+        // file-backed pack: the block is read from disk when it plays
+        fetched = g_FileManager.m_SoundLegacyMUL.GetData(is.UopBlock);
+        if (fetched.size() < sizeof(SOUND_BLOCK))
+        {
+            return nullptr;
+        }
+        blockSize = fetched.size();
+        return fetched.data();
+    }
+#endif
     (void)fetched;
     blockSize = is.DataSize;
     return reinterpret_cast<const uint8_t *>(is.Address);
@@ -2599,11 +2835,75 @@ const uint8_t *uo_sound_block_data(
 #endif
 }
 
+#if defined(XUO_AMIGAOS)
+// a file-backed map pack serves blocks through a small per-thread cache of
+// file windows: 64 consecutive blocks per line (one column strip of the map,
+// so neighbour and world-map walks mostly hit), plus one block of overlap so
+// a block starting anywhere in the line is complete. A returned block stays
+// valid until its line is refilled - callers use it before the next read of
+// a far-away block.
+static const MAP_BLOCK *amiga_map_block_from_disk(int map, size_t offset)
+{
+    constexpr size_t kLineBytes = 64 * sizeof(MAP_BLOCK);
+    constexpr size_t kLines = 64;
+    struct Line
+    {
+        int Map = -1;
+        size_t Base = SIZE_MAX;
+        size_t Len = 0;
+        uint8_t Bytes[kLineBytes + sizeof(MAP_BLOCK)];
+    };
+    static thread_local Line *s_lines = nullptr;
+    if (map < 0 || map >= MAX_MAPS_COUNT)
+    {
+        return nullptr;
+    }
+    auto &file = g_FileManager.m_MapUOP[map];
+    if (!file.IsFileBacked() || uint64_t(offset) + sizeof(MAP_BLOCK) > uint64_t(file.Size))
+    {
+        return nullptr;
+    }
+    if (s_lines == nullptr)
+    {
+        s_lines = new (std::nothrow) Line[kLines];
+        if (s_lines == nullptr)
+        {
+            return nullptr;
+        }
+    }
+    const size_t base = offset - offset % kLineBytes;
+    Line &line = s_lines[(base / kLineBytes + size_t(map) * 7) % kLines];
+    if (line.Map != map || line.Base != base)
+    {
+        const size_t len = std::min<size_t>(sizeof(line.Bytes), size_t(file.Size) - base);
+        line.Map = -1;
+        if (file.FilePread(base, line.Bytes, len) != len)
+        {
+            return nullptr;
+        }
+        line.Map = map;
+        line.Base = base;
+        line.Len = len;
+    }
+    if (offset - base + sizeof(MAP_BLOCK) > line.Len)
+    {
+        return nullptr;
+    }
+    return reinterpret_cast<const MAP_BLOCK *>(line.Bytes + (offset - base));
+}
+#endif
+
 const MAP_BLOCK *vfs_index_map_block(const CIndexMap *index)
 {
     if (index == nullptr)
         return nullptr;
 #if !defined(XUO_EMSC)
+#if defined(XUO_AMIGAOS)
+    if (index->AmigaMapFile != 0xFF)
+    {
+        return amiga_map_block_from_disk(index->AmigaMapFile, index->MapAddress);
+    }
+#endif
     // native: the mapping is the whole file - the entry's address IS the
     // block (the read guard checks MapAddress != 0)
     return reinterpret_cast<const MAP_BLOCK *>(index->MapAddress);
@@ -2953,7 +3253,10 @@ void CFileManager::UopReadIndexFile(
             // file-backed pack: the baked address is the payload's file offset
             obj->Address = size_t(block->Offset + block->MetadataSize);
 #else
-            obj->Address = uintptr_t(uopFile.Start + block->Offset + block->MetadataSize);
+            // a file-backed pack (AmigaOS) bakes the file offset, like web
+            obj->Address = uopFile.IsFileBacked() ?
+                               size_t(block->Offset + block->MetadataSize) :
+                               uintptr_t(uopFile.Start + block->Offset + block->MetadataSize);
 #endif
             obj->DataSize = block->DecompressedSize;
             obj->UopBlock = block;
@@ -4533,10 +4836,23 @@ void CFileManager::CreateBlockTable(int map, int width, int height)
     size_t endMapAddress = mapAddress + g_FileManager.m_MapMul[map].Size;
 
     CUopMappedFile &uopFile = g_FileManager.m_MapUOP[map];
+#if defined(XUO_AMIGAOS)
+    // a file-backed map pack: entries carry file offsets (never 0, the pack
+    // header comes first) and read through vfs_index_map_block
+    const bool uopFromDisk = uopFile.IsFileBacked();
+    const bool isUop = uopFromDisk || (uopFile.Start != nullptr);
+#else
     const bool isUop = (uopFile.Start != nullptr);
+#endif
     if (isUop)
     {
+#if defined(XUO_AMIGAOS)
+        // file-backed: Start is the reader's window buffer, not a mapping -
+        // the entries are plain file offsets
+        mapAddress = uopFromDisk ? 0 : (size_t)uopFile.Start;
+#else
         mapAddress = (size_t)uopFile.Start;
+#endif
         endMapAddress = mapAddress + uopFile.Size;
     }
 
@@ -4544,7 +4860,11 @@ void CFileManager::CreateBlockTable(int map, int width, int height)
     size_t endStaticIdxAddress = staticIdxAddress + g_FileManager.m_StaticIdx[map].Size;
     size_t staticAddress = (size_t)g_FileManager.m_StaticMul[map].Start;
     size_t endStaticAddress = staticAddress + g_FileManager.m_StaticMul[map].Size;
+#if defined(XUO_AMIGAOS)
+    if ((mapAddress == 0u && !uopFromDisk) || (staticIdxAddress == 0u) || (staticAddress == 0u))
+#else
     if ((mapAddress == 0u) || (staticIdxAddress == 0u) || (staticAddress == 0u))
+#endif
     {
         return;
     }
@@ -4727,6 +5047,11 @@ void CFileManager::CreateBlockTable(int map, int width, int height)
         index.MapAddress = realMapAddress;
         index.StaticAddress = realStaticAddress;
         index.StaticCount = realStaticCount;
+#if defined(XUO_AMIGAOS)
+        index.AmigaOriginalMapFile =
+            uopFromDisk && realMapAddress != 0 ? uint8_t(map) : uint8_t(0xFF);
+        index.AmigaMapFile = index.AmigaOriginalMapFile;
+#endif
 #if defined(XUO_EMSC)
         // web: the table-only skeleton never maps block bytes, so the native
         // address computed above is always past the mapping end and the group

@@ -13,7 +13,7 @@
 #include "vfs.h"
 #include "common.h" // LOG_ERROR (the Filesystem module logger)
 
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
 #include <unistd.h> // pread
 #endif
 
@@ -207,7 +207,7 @@ CDataReader::CDataReader(uint8_t *start, size_t size)
 CDataReader::~CDataReader()
 {
     DATASTREAM_DEBUG;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     EndFile();
 #endif
     Start = nullptr;
@@ -219,7 +219,7 @@ CDataReader::~CDataReader()
 void CDataReader::SetData(uint8_t *start, size_t size, const intptr_t &offset)
 {
     DATASTREAM_DEBUG;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     // adopting a memory buffer leaves file-backed mode (the window and the
     // borrowed descriptor no longer describe the source)
     EndFile();
@@ -230,7 +230,7 @@ void CDataReader::SetData(uint8_t *start, size_t size, const intptr_t &offset)
     Ptr = Start + offset;
 }
 
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
 // web file-backed reads: the window capacity bounds both the read-ahead
 // buffer and the largest in-window read (larger reads pread straight into
 // the caller's destination). 64KB keeps ~120 open files at ~8MB of windows
@@ -359,7 +359,11 @@ bool CDataReader::FileAcquire(uint64_t pos, size_t need)
     // span, then borrow the install descriptor. The lane keeps its pacing;
     // reads ahead of the front park here briefly (UO loaders read
     // sequentially-ish, so the front converges under them).
+#if defined(XUO_EMSC)
     FileFd = vfs_stream_file_ensure_fd(StreamName.c_str(), FileBase + pos, uint64_t(need));
+#else
+    FileFd = -1; // the stream lane is web-only
+#endif
     if (FileFd < 0)
     {
         stream_lane_complain(StreamName, FileBase + pos, need);
@@ -411,7 +415,7 @@ bool CDataReader::FileEnsure(uint64_t pos, size_t need)
 std::vector<uint8_t> CDataReader::FileReadWhole()
 {
     std::vector<uint8_t> out;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (FileBacked)
     {
         if (Size != 0 && FileAcquire(0, size_t(Size)))
@@ -436,7 +440,7 @@ std::vector<uint8_t> CDataReader::FileReadWhole()
 // mapping, web opens a bounded file-backed window at the file offset
 bool CDataReader::Attach(const CMappedFile &file, uint64_t offset, uint64_t len)
 {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (file.FileBacked)
     {
         // a stream-on-demand source owns no descriptor until its first read
@@ -450,7 +454,11 @@ bool CDataReader::Attach(const CMappedFile &file, uint64_t offset, uint64_t len)
             {
                 return false; // no descriptor and no lane to demand one from
             }
+#if defined(XUO_EMSC)
             fd = vfs_stream_file_ensure_fd(file.StreamName.c_str(), offset, len);
+#else
+            fd = -1; // the stream lane is web-only
+#endif
             if (fd < 0)
             {
                 stream_lane_complain(file.StreamName, offset, size_t(len));
@@ -472,7 +480,7 @@ bool CDataReader::Attach(const CMappedFile &file, uint64_t offset, uint64_t len)
 void CDataReader::ReadDataBE(uint8_t *data, size_t size, const intptr_t &offset)
 {
     DATASTREAM_DEBUG;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (FileBacked)
     {
         const uint64_t pos = ReadPos + uint64_t(offset);
@@ -529,7 +537,7 @@ void CDataReader::ReadDataBE(uint8_t *data, size_t size, const intptr_t &offset)
 void CDataReader::ReadDataLE(uint8_t *data, size_t size, const intptr_t &offset)
 {
     DATASTREAM_DEBUG;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (FileBacked)
     {
         if (size == 0u)
@@ -577,7 +585,7 @@ astr_t CDataReader::ReadString(size_t size, const intptr_t &offset)
 {
     DATASTREAM_DEBUG;
     uint8_t *ptr = Ptr + offset;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (FileBacked && size == 0u)
     {
         // NUL-terminated scan bounded by the readable span: walk the window
@@ -635,7 +643,7 @@ wstr_t CDataReader::ReadWString(size_t size, bool bigEndian, const intptr_t &off
 {
     DATASTREAM_DEBUG;
     uint8_t *ptr = Ptr + offset;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (FileBacked && size == 0u)
     {
         // NUL-terminated (uint16) scan bounded by the readable span, mirroring
@@ -693,7 +701,7 @@ wstr_t CDataReader::ReadWString(size_t size, bool bigEndian, const intptr_t &off
     }
 
     wstr_t result;
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     if (FileBacked)
     {
         // explicit-size read (or an out-of-span one): the scalar reads
@@ -866,9 +874,42 @@ bool CMappedFile::Load(const fs_path &path)
     return result;
 }
 
+#if defined(XUO_FILE_BACKED)
+bool CMappedFile::LoadFileBacked(const fs_path &path)
+{
+    Unload();
+    const fs_path plain_path = fs_insensitive(path);
+    const fs_path &open_path = fs_path_exists(plain_path) ? plain_path : path;
+    m_Fp = fs_open(open_path, FS_READ);
+    if (m_Fp == nullptr)
+    {
+        Warning(Filesystem, "file not found %s", fs_path_ascii(open_path));
+        return false;
+    }
+    m_Path = open_path;
+    m_Fd = fileno(m_Fp);
+    long size = 0;
+    if (m_Fd >= 0 && fseek(m_Fp, 0, SEEK_END) == 0)
+    {
+        size = ftell(m_Fp);
+        rewind(m_Fp);
+    }
+    if (size <= 0 || !BeginFile(m_Fd, 0, uint64_t(size)))
+    {
+        fs_close(m_Fp);
+        m_Fp = nullptr;
+        m_Fd = -1;
+        m_Path = fs_path();
+        return false;
+    }
+    Info(Filesystem, "opened %s file-backed (%ld bytes stay on disk)", fs_path_ascii(open_path), size);
+    return true;
+}
+#endif
+
 void CMappedFile::Unload()
 {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     // file-backed sources close here (the window dies with the reader state)
     if (m_Fp != nullptr)
     {

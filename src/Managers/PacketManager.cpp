@@ -6,6 +6,7 @@
 #include "PacketManager.h"
 #include "../Renderer/RenderShader.h" // g_ColorizerShader and friends
 #include "Globals.h"
+#include "../Misc.h"
 #include "GumpManager.h"
 #include "../Gumps/GumpOpenUrlConfirm.h"
 #include "ConfigManager.h"
@@ -37,7 +38,6 @@
 #include <config/assistantconfig.h> // xuoassist::g_AssistantConfig (speech filters, font color)
 #include <core/assistantevents.h>   // xuoassist::g_AssistantEvents (journal, JMT_* flags)
 #include <core/global.h>    // xuoassist mirrored state (light, weather, season, status requests)
-#include "../Misc.h"        // pack16 (the morph/corpse-graphic in-place 0x78 patches)
 #include <core/assist.h>    // xuoassist::g_Assistant (status requests)
 #include <core/shopagent.h> // xuoassist::g_ShopAgent (buy-list agent)
 #include <managers/menumanager.h>        // xuoassist::g_MenuManager
@@ -3466,7 +3466,7 @@ PACKET_HANDLER(UpdateSkills)
                         "Your skill in %s has %s by %.1f%%.  It is now %.1f%%.",
                         skill->Name.c_str(),
                         ((change < 0) ? "decreased" : "increased"),
-                        std::abs(change),
+                        (change < 0 ? -change : change),
                         skill->BaseValue + change);
                     //else if (change > 0) sprintf(str, "Your skill in %s has increased by %.1f%%.  It is now %.1f%%.", UO->m_Skills[id].m_Name.c_str(), change, obj->GetSkillBaseValue(id) + change);
                     g_Game.CreateTextMessage(TT_SYSTEM, 0, 3, 0x58, str);

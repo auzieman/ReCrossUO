@@ -229,12 +229,20 @@ void CRenderStaticObject::Draw(int x, int y)
             g_renderCmdList,
             BlendStateCmd{ BlendFactor::BlendFactor_SrcAlpha,
                            BlendFactor::BlendFactor_OneMinusSrcAlpha });
+#if defined(XUO_RENDER_COMPOSITING)
+        Render_CompSetColorBytes(
+            m_DrawTextureColor[0],
+            m_DrawTextureColor[1],
+            m_DrawTextureColor[2],
+            m_DrawTextureColor[3]);
+#else
         RenderAdd_SetColor(
             g_renderCmdList,
             SetColorCmd{ { m_DrawTextureColor[0] / 255.f,
                            m_DrawTextureColor[1] / 255.f,
                            m_DrawTextureColor[2] / 255.f,
                            m_DrawTextureColor[3] / 255.f } });
+#endif
     }
 
     if (g_UseCircleTrans)
@@ -248,7 +256,11 @@ void CRenderStaticObject::Draw(int x, int y)
 
     if (useAlpha)
     {
+#if defined(XUO_RENDER_COMPOSITING)
+        Render_CompSetColorBytes(255, 255, 255, 255);
+#else
         RenderAdd_SetColor(g_renderCmdList, SetColorCmd{ g_ColorWhite });
+#endif
         RenderAdd_DisableBlend(g_renderCmdList);
     }
 

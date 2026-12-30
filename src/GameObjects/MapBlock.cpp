@@ -113,6 +113,99 @@ uint16_t CMapBlock::GetRadarColor(int x, int y)
     return 0;
 }
 
+#if defined(XUO_RENDER_COMPOSITING)
+namespace
+{
+struct LightVec
+{
+    int64_t x, y, z;
+};
+
+uint64_t LightSqrt(uint64_t v)
+{
+    uint64_t r = 0, bit = uint64_t(1) << 62;
+    while (bit > v)
+    {
+        bit >>= 2;
+    }
+    while (bit != 0)
+    {
+        if (v >= r + bit)
+        {
+            v -= r + bit;
+            r = (r >> 1) + bit;
+        }
+        else
+        {
+            r >>= 1;
+        }
+        bit >>= 2;
+    }
+    return r;
+}
+
+// a x b, scaled to length 4096 (CVector Link + Merge + Normalize)
+LightVec LightCross(const LightVec &a, const LightVec &b)
+{
+    LightVec c = { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+    const int64_t len = int64_t(LightSqrt(uint64_t(c.x * c.x + c.y * c.y + c.z * c.z)));
+    if (len == 0)
+    {
+        return c;
+    }
+    return { c.x * 4096 / len, c.y * 4096 / len, c.z * 4096 / len };
+}
+
+uint16_t LightLevel(const LightVec &a, const LightVec &b, const LightVec &c, const LightVec &d)
+{
+    LightVec n = { a.x + b.x + c.x + d.x, a.y + b.y + c.y + d.y, a.z + b.z + c.z + d.z };
+    const int64_t len = int64_t(LightSqrt(uint64_t(n.x * n.x + n.y * n.y + n.z * n.z)));
+    if (len == 0)
+    {
+        return 256;
+    }
+    // normalize(-1, -1, 0.5) = (-2, -2, 1) / 3; 256 = 1.0, brighter clamps
+    const int64_t l = (-2 * n.x - 2 * n.y + n.z) * 256 / (3 * len) + 128;
+    return uint16_t(l < 0 ? 0 : (l > 256 ? 256 : l));
+}
+} // namespace
+
+void CMapBlock::CompLandLight(CLandObject *obj, int tileX, int tileY, int map)
+{
+    LightVec vec[3][3][4];
+    for (int i = -1; i < 2; i++)
+    {
+        const int curX = tileX + i;
+        for (int j = -1; j < 2; j++)
+        {
+            const int curY = tileY + j;
+            const int64_t cz = GetLandZ(curX, curY, map);
+            const int64_t lz = GetLandZ(curX, curY + 1, map);
+            const int64_t rz = GetLandZ(curX + 1, curY, map);
+            const int64_t bz = GetLandZ(curX + 1, curY + 1, map);
+            LightVec *v = vec[i + 1][j + 1];
+            if (cz == lz && cz == rz && cz == bz)
+            {
+                for (int k = 0; k < 4; k++)
+                {
+                    v[k] = { 0, 0, 4096 };
+                }
+                continue;
+            }
+            v[0] = LightCross({ -22, 22, (cz - rz) * 4 }, { -22, -22, (lz - cz) * 4 });
+            v[1] = LightCross({ 22, 22, (rz - bz) * 4 }, { -22, 22, (cz - rz) * 4 });
+            v[2] = LightCross({ 22, -22, (bz - lz) * 4 }, { 22, 22, (rz - bz) * 4 });
+            v[3] = LightCross({ -22, -22, (lz - cz) * 4 }, { 22, -22, (bz - lz) * 4 });
+        }
+    }
+    // corners in the GL normals' order: top, right, bottom, left
+    obj->m_Light[0] = LightLevel(vec[0][0][2], vec[0][1][1], vec[1][0][3], vec[1][1][0]);
+    obj->m_Light[1] = LightLevel(vec[1][0][2], vec[1][1][1], vec[2][0][3], vec[2][1][0]);
+    obj->m_Light[2] = LightLevel(vec[1][1][2], vec[1][2][1], vec[2][1][3], vec[2][2][0]);
+    obj->m_Light[3] = LightLevel(vec[0][1][2], vec[0][2][1], vec[1][1][3], vec[1][2][0]);
+}
+#endif
+
 void CMapBlock::CreateLandTextureRect()
 {
     int map = g_MapManager.GetActualMap();
@@ -142,6 +235,14 @@ void CMapBlock::CreateLandTextureRect()
                         GetLandZ(tileX + 1, tileY + 1, map),
                         GetLandZ(tileX + 1, tileY, map));
 
+#if defined(XUO_RENDER_COMPOSITING)
+                    // the GL vertex normals below, in integers (on the A1222's
+                    // e500v2 every FPU instruction traps: the double version
+                    // cost ~3 ms a sloped tile), reduced to the GL shader's
+                    // brightness: dot(n, normalize(-1, -1, 0.5)) + 0.5
+                    CompLandLight(obj, tileX, tileY, map);
+#else
+                    // vertex normals for GL lighting
                     CVector vec[3][3][4];
                     for (int i = -1; i < 2; i++)
                     {
@@ -209,6 +310,7 @@ void CMapBlock::CreateLandTextureRect()
                     obj->m_Normals[3].Add(vec[i][j][3]);
                     obj->m_Normals[3].Add(vec[i][j + 1][0]);
                     obj->m_Normals[3].Normalize();
+#endif
                 }
                 AddRender(obj, (int)x, (int)y);
             }
@@ -255,7 +357,7 @@ char CMapBlock::GetLandZ(int x, int y, int map)
     int mX = x % 8;
     int mY = y % 8;
 
-    #if defined(XUO_EMSC)
+    #if defined(XUO_EMSC) || defined(XUO_AMIGAOS)
     const MAP_BLOCK *block = vfs_index_map_block(blockIndex);
     if (block == nullptr)
         return 0;

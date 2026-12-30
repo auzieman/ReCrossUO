@@ -766,7 +766,7 @@ std::vector<TARGET_TILE_INFO> GetTileAt(int x, int y, int z, const astr_t &tileN
 
             TARGET_TILE_INFO land = { tileID, x, y, z, false };
 
-            #if defined(XUO_EMSC)
+            #if defined(XUO_EMSC) || defined(XUO_AMIGAOS)
                 const MAP_BLOCK *pmb = vfs_index_map_block(index);
                 if (pmb == nullptr)
                 {
@@ -796,7 +796,7 @@ std::vector<TARGET_TILE_INFO> GetTileAt(int x, int y, int z, const astr_t &tileN
                 return result;
             }
 
-            #if defined(XUO_EMSC)
+            #if defined(XUO_EMSC) || defined(XUO_AMIGAOS)
                 const STATICS_BLOCK *sb = vfs_index_statics_block(index);
             #else
                 STATICS_BLOCK *sb = (STATICS_BLOCK *)index->StaticAddress;

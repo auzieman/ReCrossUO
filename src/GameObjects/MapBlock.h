@@ -27,6 +27,10 @@ public:
 private:
     // Get the land Z coordinate
     char GetLandZ(int x, int y, int map);
+#if defined(XUO_RENDER_COMPOSITING)
+    // integer corner brightness of a sloped tile (CLandObject::m_Light)
+    void CompLandLight(CLandObject *obj, int tileX, int tileY, int map);
+#endif
 
     // Check whether the land tile can be stretched at render time
     bool TestStretched(int x, int y, char z, int map, bool recurse);

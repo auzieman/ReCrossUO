@@ -1,6 +1,7 @@
 ﻿// SPDX-License-Identifier: MIT
 // SPDX-FileCopyrightText: 2016 Hotride
 
+#include "../Renderer/RenderAPI.h"
 #include <algorithm>
 #include "MapManager.h"
 #include <SDL3/SDL_timer.h> // Init's wall-clock load budget (g_Ticks is frame-cached)
@@ -15,6 +16,7 @@
 #include "../GameObjects/GamePlayer.h"
 #include "../GameObjects/LandObject.h"
 #include "../GameObjects/StaticObject.h"
+#include "../ScreenStages/GameScreen.h"
 #include "xuocore/enumlist.h"
 
 CMapManager g_MapManager;
@@ -59,6 +61,9 @@ void CMapManager::ResetPatchesInBlockTable()
             index.MapAddress = index.OriginalMapAddress;
             index.StaticAddress = index.OriginalStaticAddress;
             index.StaticCount = index.OriginalStaticCount;
+#if defined(XUO_AMIGAOS)
+            index.AmigaMapFile = index.AmigaOriginalMapFile;
+#endif
 #if defined(XUO_EMSC)
             // the patch lanes ride the same table reset: a re-apply must not
             // inherit lane markers from a previous patch set (a facet without
@@ -614,16 +619,29 @@ void CMapManager::Init(bool delayed)
     }
 }
 
+// LoadBlock outcomes, logged by the game screen (no index, no block, no
+// data, zeroed payload, loaded)
+uint32_t g_LoadBlockOutcome[5];
+// blocks loaded whose land could land inside the game window: the compositing
+// land layer is only invalidated by these (walking loads blocks at the far
+// edges of the render range all the time, well off screen)
+uint32_t g_LoadBlockInView;
+
 void CMapManager::LoadBlock(CMapBlock *block)
 {
+#if defined(XUO_RENDER_COMPOSITING)
+    CompLoadTimer loadTimer{ 14 };
+#endif
     CIndexMap *indexMap = GetIndex(GetActualMap(), block->X, block->Y);
     if (indexMap == nullptr || !indexMap->HasMapBlock())
     {
+        g_LoadBlockOutcome[indexMap == nullptr ? 0 : 1]++;
         return;
     }
     const MAP_BLOCK *pmb = vfs_index_map_block(indexMap);
     if (pmb == nullptr)
     {
+        g_LoadBlockOutcome[2]++;
         // the group streams through the async fetch pool and is not
         // warm yet: leave the block empty (warm-only access, no network
         // on this thread), a later Init pass re-runs LoadBlock
@@ -687,9 +705,29 @@ void CMapManager::LoadBlock(CMapBlock *block)
                 block->Index,
                 block->X,
                 block->Y);
+        g_LoadBlockOutcome[3]++;
         return;
     }
 
+    g_LoadBlockOutcome[4]++;
+#if defined(XUO_RENDER_COMPOSITING)
+    {
+        // screen box of the block's 8x8 tiles over the whole z range
+        // (DrawX = (x - y) * 22 - offset, DrawY = (x + y) * 22 - z * 4 - offset)
+        const int x0 = block->X * 8, y0 = block->Y * 8;
+        const int sx0 = (x0 - (y0 + 7)) * 22 - g_RenderBounds.WindowDrawOffsetX - 44;
+        const int sx1 = ((x0 + 7) - y0) * 22 - g_RenderBounds.WindowDrawOffsetX + 44;
+        const int sy0 = (x0 + y0) * 22 - 127 * 4 - g_RenderBounds.WindowDrawOffsetY - 44;
+        const int sy1 = (x0 + y0 + 14) * 22 + 128 * 4 - g_RenderBounds.WindowDrawOffsetY + 88;
+        const int wx0 = g_RenderBounds.GameWindowPosX, wy0 = g_RenderBounds.GameWindowPosY;
+        const int wx1 = wx0 + g_RenderBounds.GameWindowWidth;
+        const int wy1 = wy0 + g_RenderBounds.GameWindowHeight;
+        if (sx1 >= wx0 && sx0 <= wx1 && sy1 >= wy0 && sy0 <= wy1)
+        {
+            g_LoadBlockInView++;
+        }
+    }
+#endif
     block->CreateLandTextureRect();
     block->Loaded = true;
 #if defined(XUO_EMSC)

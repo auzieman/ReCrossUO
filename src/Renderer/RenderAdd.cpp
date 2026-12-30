@@ -9,7 +9,11 @@
 #include "Renderer/RenderBatch.h"
 #include "../Globals.h" // g_WorldObjectDepth
 
+#if defined(XUO_RENDER_COMPOSITING)
+#define STAMP_WORLD_DEPTH(cmd) ((void)0)
+#else
 #define STAMP_WORLD_DEPTH(cmd) (cmd).depth = g_WorldObjectDepth
+#endif
 
 bool RenderAdd_SetTexture(RenderCmdList *cmdList, const SetTextureCmd &cmd)
 {

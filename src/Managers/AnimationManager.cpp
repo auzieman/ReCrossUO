@@ -378,6 +378,9 @@ AnimationDirFrames *CAnimationManager::ExecuteAnimation(AnimationState anim, uin
     auto *animation = uo_animation_get(anim);
     if (animation == nullptr)
     {
+#if defined(XUO_RENDER_COMPOSITING)
+        CompLoadTimer loadTimer{ 15 };
+#endif
         if (g_FileManager.LoadAnimation(Anim, LoadSpritePixels))
         {
             animation = uo_animation_get(anim);
@@ -562,8 +565,10 @@ void CAnimationManager::Draw(
     }
 
     y -= spr->Height + frame.CenterY;
+#if !defined(XUO_RENDER_COMPOSITING)
     // every animated band is drawn relative to it, and it is restored before returning (see the sliced draw below)
     const float baseDepth = g_WorldObjectDepth;
+#endif
     auto sdmNoColor = true;
     if (isShadow)
     {
@@ -747,13 +752,27 @@ void CAnimationManager::Draw(
                                                 h6mod,
                                                 h9mod,
                                                 mirror };
+#if !defined(XUO_RENDER_COMPOSITING)
             // seated characters are drawn one diagonal nearer than the anchor, like the sliced standing bands
             g_WorldObjectDepth = baseDepth + 1.0f;
+#endif
             RenderAdd_DrawCharacterSitting(g_renderCmdList, cmd);
         }
         else
         {
             SCOPED_GL_DEBUG_MARKER_LABEL("CAnimationManager::Draw Mirrored");
+#if defined(XUO_RENDER_COMPOSITING)
+            // painter's order (no depth buffer): the depth bands collapse into
+            // one integer-only draw of the whole frame, white like the bands
+            Render_CompDrawSprite(
+                spr->Texture->Texture,
+                x,
+                y,
+                spr->Texture->Width,
+                spr->Texture->Height,
+                mirror,
+                255);
+#else
             // The frame is drawn as horizontal depth bands. This shared path
             // covers characters, mounts, corpse items (DrawCorpse) and their
             // equipped layers (DrawEquippedLayers) - each layer bands over the
@@ -815,6 +834,7 @@ void CAnimationManager::Draw(
                 remains -= bandSize;
             }
             g_WorldObjectDepth = baseDepth;
+#endif
         }
 
         if (spectralColor)

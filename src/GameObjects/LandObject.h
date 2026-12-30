@@ -24,7 +24,19 @@ public:
     CLandObject(int serial, uint16_t graphic, uint16_t color, short x, short y, char z);
 
     SDL_Rect m_Rect;
+#if defined(XUO_RENDER_COMPOSITING)
+    // unused by the compositing renderer; plain zero-filled storage, so no
+    // double constructor runs per tile (FPU traps on the e500v2)
+    struct
+    {
+        double X, Y, Z;
+    } m_Normals[4] = {};
+    // corner brightness for sloped land (top, right, bottom, left; 256 =
+    // 1.0), integer-lit in CMapBlock::CreateLandTextureRect like the GL shader
+    uint16_t m_Light[4] = { 256, 256, 256, 256 };
+#else
     CVector m_Normals[4];
+#endif
 
     virtual void UpdateGraphicBySeason() override;
     int CalculateCurrentAverageZ(int direction);

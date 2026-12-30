@@ -27800,6 +27800,32 @@ namespace SoLoud
 		(void)total_amount;
 		SoLoud::Soloud *soloud = (SoLoud::Soloud *)userdata;
 		const int channels = gActiveAudioSpec.channels > 0 ? gActiveAudioSpec.channels : 1;
+#if defined(XUO_AMIGAOS)
+		// Feed native S16BE directly to SDL3's AHI driver (matching AHI S16BE,
+		// so SDL_ConvertAudioSamples never runs a float F32LE->S16BE pass).
+		// When silent (no active voices), write integer zeros with 0 FPU traps.
+		const int frames = additional_amount / (int)(channels * sizeof(short));
+		if (frames <= 0)
+		{
+			return;
+		}
+		short *buf = (short *)SDL_malloc(size_t(frames * channels) * sizeof(short));
+		if (buf == nullptr)
+		{
+			return;
+		}
+		if (!soloud->mActiveVoiceDirty && soloud->mActiveVoiceCount == 0 &&
+		    soloud->mHighestVoice == 0)
+		{
+			memset(buf, 0, size_t(frames * channels) * sizeof(short));
+		}
+		else
+		{
+			soloud->mixSigned16(buf, frames);
+		}
+		SDL_PutAudioStreamData(stream, buf, frames * channels * (int)sizeof(short));
+		SDL_free(buf);
+#else
 		const int frames = additional_amount / (int)(channels * sizeof(float));
 		if (frames <= 0)
 		{
@@ -27813,6 +27839,7 @@ namespace SoLoud
 		soloud->mix(buf, frames);
 		SDL_PutAudioStreamData(stream, buf, frames * channels * (int)sizeof(float));
 		SDL_free(buf);
+#endif
 	}
 
 	static void soloud_sdl2static_deinit(SoLoud::Soloud *aSoloud)
@@ -27842,7 +27869,11 @@ namespace SoLoud
 
 		SDL_zero(gActiveAudioSpec);
 		gActiveAudioSpec.freq = aSamplerate;
+#if defined(XUO_AMIGAOS)
+		gActiveAudioSpec.format = SDL_AUDIO_S16;
+#else
 		gActiveAudioSpec.format = SDL_AUDIO_F32LE;
+#endif
 		gActiveAudioSpec.channels = aChannels;
 
 		gAudioStream = SDL_OpenAudioDeviceStream(
@@ -27855,6 +27886,21 @@ namespace SoLoud
 			return UNKNOWN_ERROR;
 		}
 		gAudioDeviceID = SDL_GetAudioStreamDevice(gAudioStream);
+#if defined(XUO_AMIGAOS)
+		{
+			// any difference between the two specs makes SDL3 convert
+			// through float on the audio thread
+			SDL_AudioSpec dev;
+			int devFrames = 0;
+			SDL_zero(dev);
+			if (SDL_GetAudioDeviceFormat(gAudioDeviceID, &dev, &devFrames))
+			{
+				fprintf(stderr, "audio: mixer %d Hz fmt 0x%x ch %d, device %d Hz fmt 0x%x ch %d, %d frames\n",
+					gActiveAudioSpec.freq, (unsigned)gActiveAudioSpec.format, gActiveAudioSpec.channels,
+					dev.freq, (unsigned)dev.format, dev.channels, devFrames);
+			}
+		}
+#endif
 
 		aSoloud->postinit(gActiveAudioSpec.freq, aBuffer, aFlags, gActiveAudioSpec.channels);
 

@@ -8,7 +8,7 @@
 
 struct CRenderShader
 {
-#if defined(USE_GL1)
+#if defined(USE_GL1) && !defined(XUO_RENDER_COMPOSITING)
     GLuint m_Shader = 0;
     GLuint m_VertexShader = 0;
     GLuint m_FragmentShader = 0;

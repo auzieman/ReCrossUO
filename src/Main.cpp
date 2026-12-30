@@ -111,6 +111,14 @@ EM_JS(int, web_import_env, (), {
 #include "ScreenshotBuilder.h"
 #include "Gumps/GumpChat.h" // chat test harness
 #include "Managers/GumpManager.h" // chat test harness gump dispatch
+#include "Walker/PathFinder.h"        // walk test harness
+#if defined(XUO_AMIGAOS)
+extern "C" int xuo_amiga_check_cpu(void);
+extern "C" int xuo_amiga_break_pending(void);
+extern "C" int xuo_amiga_wb_args(void *wbmsg, int *out_argc, char ***out_argv);
+#include <signal.h>
+#endif
+#include "GameObjects/GamePlayer.h"   // walk test harness
 
 // SDL3: must be included in the translation unit that defines main(); it
 // relocates main to SDL_main (win32 CRT shim, emscripten, ...)
@@ -1134,6 +1142,33 @@ static void AutoQuitRequest()
     }
 }
 
+// test harness (XUO_AUTO_WALK=<seconds per leg>[,run]): once in the world,
+// the player walks east, west, south, north, south-east and north-west, one
+// leg each, and repeats - a scrolling workload for renderer timing that
+// ends back where it started (when nothing blocks the way)
+static void AutoWalkStep()
+{
+    static const char *value = getenv("XUO_AUTO_WALK");
+    if (value == nullptr || value[0] == '\0' || g_Player == nullptr)
+    {
+        return;
+    }
+    static const uint32_t legMs = uint32_t(atoi(value)) * 1000u;
+    static const bool run = strstr(value, "run") != nullptr;
+    static const uint8_t legs[] = { 2, 6, 4, 0, 3, 7 }; // E W S N SE NW
+    static uint32_t startTick = 0;
+    if (startTick == 0)
+    {
+        startTick = g_Ticks + 5000; // let the world settle first
+    }
+    if (legMs == 0 || g_Ticks < startTick)
+    {
+        return;
+    }
+    const uint32_t leg = ((g_Ticks - startTick) / legMs) % uint32_t(sizeof(legs));
+    g_PathFinder.Walk(run, legs[leg]);
+}
+
 #if defined(XUO_EMSC)
 // set once the first (splash) frame of the web boot hand-off was presented
 static bool g_WebBootContinuationStarted = false;
@@ -1194,6 +1229,20 @@ static bool RunFrame(bool &raised)
     // 2] Run main loop, packets, rendering etc..
     g_Ticks = SDL_GetTicks();
     AutoQuitRequest(); // queued BEFORE the game step: the quit frame stays whole
+    AutoWalkStep();
+#if defined(XUO_AMIGAOS)
+    // Ctrl-C (Break) quits through the normal shutdown, like the close gadget
+    static bool s_breakQuit = false;
+    if (!s_breakQuit && xuo_amiga_break_pending())
+    {
+        s_breakQuit = true;
+        SDL_Event ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = SDL_EVENT_QUIT;
+        SDL_PushEvent(&ev);
+        Warning(Client, "Ctrl-C: clean shutdown requested");
+    }
+#endif
     g_ConnectionManager.Recv();
     g_PacketManager.SendMegaClilocRequests();
     XUO_POLL_WEB_KEYBOARD();
@@ -1208,10 +1257,14 @@ static bool RunFrame(bool &raised)
     // 3] Calculate proper delay based on settings and frame time. A frame
     // that already went through the window procedure's teardown (quit event)
     // is the last one: sleeping on a destroyed window only delays the exit.
-    // The test harness (XUO_AUTO_LOGIN) runs uncapped: the window is not
-    // focused during automated runs, which would apply the inactive-window
-    // delay and mask the real frame cost being benchmarked
-    if (!quit && !TestAutoLogin())
+    // The test harness (XUO_AUTO_LOGIN, or XUO_UNCAPPED for benchmarks)
+    // runs uncapped: the window is not focused during automated runs, which
+    // would apply the inactive-window delay and mask the real frame cost
+    // being benchmarked. A player's saved AutoLogin=yes keeps the cap (it
+    // used to spin menus at hundreds of fps, a whole CPU on AmigaOS)
+    static const bool uncapped =
+        getenv("XUO_AUTO_LOGIN") != nullptr || getenv("XUO_UNCAPPED") != nullptr;
+    if (!quit && !uncapped)
     {
         int32_t iDelay = g_GameWindow.GetRenderDelay();
 
@@ -1303,7 +1356,7 @@ static int Run()
 // skips this boot - the next one asks again).
 static void MaybePromptUrlSchemeRegistration(bool isHeadless)
 {
-#if defined(XUO_EMSC)
+#if defined(XUO_EMSC) || defined(XUO_AMIGAOS)
     (void)isHeadless;
 #else
     if (isHeadless || !g_Config.AskUrlHandler || Platform::IsUrlSchemeRegistered())
@@ -1345,8 +1398,35 @@ static void MaybePromptUrlSchemeRegistration(bool isHeadless)
 #endif
 }
 
+
 int main(int argc, char **argv)
 {
+#if defined(XUO_AMIGAOS)
+    // started from its Workbench icon: argc is 0 and argv is the WBStartup
+    // message. The icon's tooltypes become the arguments (CONFIG=..., LOGIN=,
+    // LOG-VERBOSE ...), and the log goes to PROGDIR:ReCrossUO.log instead of
+    // a console window popping up
+    if (argc == 0)
+    {
+        xuo_amiga_wb_args(static_cast<void *>(argv), &argc, &argv);
+        freopen("PROGDIR:ReCrossUO.log", "w", stderr);
+        freopen("PROGDIR:ReCrossUO.log", "a", stdout);
+    }
+    Platform::DisableVolumeRequesters();
+    // clib4 must not exit from inside a library call on Ctrl-C; the game
+    // loop polls the break signal itself (RunFrame)
+    signal(SIGINT, SIG_IGN);
+    // the SPE build can't run off the A1222; the classic one only notes it
+    const int cpuFit = xuo_amiga_check_cpu();
+    if (cpuFit == 1)
+    {
+        return 20;
+    }
+    if (cpuFit == 2)
+    {
+        fprintf(stderr, "ReCrossUO: classic build on an A1222; the A1222 (SPE) build is faster\n");
+    }
+#endif
 #if defined(XUO_EMSC)
     web_install_alert_shim();
     #endif
@@ -1455,8 +1535,13 @@ int main(int argc, char **argv)
     str_init();
     Info(Client, "initializing application");
     g_MainThread = SDL_ThreadID();
+#if defined(XUO_AMIGAOS)
+    g_ExePath = fs_path_process();
+    g_UOPath = g_ExePath;
+#else
     g_ExePath = fs_path_current();
     g_UOPath = fs_path_current();
+#endif
 
     const bool isHeadless = g_cli["headless"].was_set();
 
@@ -1501,6 +1586,9 @@ int main(int argc, char **argv)
 #endif // #if defined(USE_GL3) || defined(USE_GLES) || defined(USE_GL1)
         if (!g_GameWindow.Create(ClientWindowTitle().c_str(), false, 640, 480))
         {
+#if defined(XUO_RENDER_COMPOSITING)
+            Error(Client, "error initializing game window (see preceding log messages)");
+#else
             // the SDL error is the real diagnosis (window subsystem, context
             // probe or SDL_CreateWindow all funnel here); the old text blamed
             // the configuration, which sent every report down the wrong path
@@ -1517,6 +1605,7 @@ int main(int argc, char **argv)
                 fs_path_ascii(logPath));
             Error(Client, "error initializing game window: %s", sdlError);
             ErrorMessage(Client, message, "error initializing game window");
+#endif
             return -1;
         }
     }

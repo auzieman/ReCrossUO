@@ -5,6 +5,14 @@
 
 #pragma once
 
+// File-backed readers: the source stays on disk and every read goes through a
+// bounded pread window. The web build uses it for every file (the wasm heap
+// cannot hold the install); AmigaOS uses it for the largest packs, which do
+// not fit next to the rest of the install in the usable 2 GiB.
+#if defined(XUO_EMSC) || defined(XUO_AMIGAOS)
+#define XUO_FILE_BACKED 1
+#endif
+
 #include <vector>
 #include <stdint.h>
 #include <string.h>
@@ -155,7 +163,7 @@ struct CDataReader
     uint8_t *End = 0;
     uint8_t *Ptr = 0;
 
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     // file-backed mode (web): the source file is never copied into the fixed
     // wasm linear heap (a MEMFS mmap allocates the full file size there);
     // every read resolves through a bounded pread window over the fd.
@@ -187,7 +195,7 @@ struct CDataReader
     ~CDataReader();
 
     void SetData(uint8_t *start, size_t size, const intptr_t &offset = 0);
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     // file-backed mode: reads [windowBase, windowBase + windowSize) of the
     // open descriptor `fd` through a bounded window. The fd is borrowed (the
     // owner keeps closing it); the cursor starts at windowBase. Size becomes
@@ -210,7 +218,7 @@ struct CDataReader
     // when the span leaves the file); the cursor does not move
     const uint8_t *WindowPtr(size_t need)
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             return FileEnsure(ReadPos, need) ? Ptr : nullptr;
@@ -221,7 +229,7 @@ struct CDataReader
     // single byte peek at the cursor (0 past the end)
     uint8_t WindowByte()
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             uint8_t val = 0;
@@ -240,7 +248,7 @@ struct CDataReader
     std::vector<uint8_t> FileReadWhole();
     bool IsFileBacked() const
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         return FileBacked;
 #else
         return false;
@@ -261,7 +269,7 @@ struct CDataReader
     // (web). Replaces the raw Start != nullptr guards at the call sites.
     bool Loaded() const
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         return FileBacked || Start != nullptr;
 #else
         return Start != nullptr;
@@ -270,7 +278,7 @@ struct CDataReader
     // logical read cursor (window-local byte offset in file-backed mode)
     size_t Pos() const
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             return size_t(ReadPos);
@@ -281,7 +289,7 @@ struct CDataReader
     // absolute positioning; false when the position leaves the span
     bool Seek(size_t pos)
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             if (uint64_t(pos) > uint64_t(Size))
@@ -303,7 +311,7 @@ struct CDataReader
 
     void ResetPtr()
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             ReadPos = 0;
@@ -315,7 +323,7 @@ struct CDataReader
     }
     bool IsEOF()
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             return ReadPos >= uint64_t(Size);
@@ -325,7 +333,7 @@ struct CDataReader
     }
     void Move(const intptr_t &offset)
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             ReadPos += uint64_t(offset);
@@ -460,7 +468,7 @@ struct CDataReader
     template <typename T, size_t SIZE>
     void ReadBuffer(T (&buffer)[SIZE])
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             // the windowed read carries the bounds check the raw memcpy
@@ -505,9 +513,14 @@ struct CMappedFile : public CDataReader
     ~CMappedFile() { Unload(); }
 
     bool Load(const fs_path &path);
+#if defined(XUO_FILE_BACKED)
+    // opens the file and reads it through the bounded window instead of
+    // mapping it (Start stays null; payloads are read with FilePread)
+    bool LoadFileBacked(const fs_path &path);
+#endif
     void Unload();
 
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
     // web: mapped files are file-backed (the bytes stay in the store file,
     // outside the fixed wasm heap); Start stays null for them
     FILE *m_Fp = nullptr; // owner of the descriptor (fs_close on Unload)
@@ -530,7 +543,7 @@ struct CMappedFile : public CDataReader
     // no-op when mapped on native - the mapping already backs the pointers)
     void Materialize()
     {
-#if defined(XUO_EMSC)
+#if defined(XUO_FILE_BACKED)
         if (FileBacked)
         {
             Attach(FileReadWhole());

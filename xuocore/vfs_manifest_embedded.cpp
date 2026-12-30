@@ -7,7 +7,16 @@
 
 #include "vfs_manifest.h"
 
-static const std::vector<vfs_embedded_entry> s_entries = {
+// Keep the generated literals in static storage. The initializer-list
+// temporary of thousands of std::strings can overflow small native stacks.
+struct ManifestLiteral
+{
+    uint64_t hash;
+    const char *pack;
+    const char *name;
+};
+
+static constexpr std::initializer_list<ManifestLiteral> s_literals = {
     { 0, "", "AnimationSequence.uop" },
     { 0, "", "MainMisc.uop" },
     { 0, "", "string_dictionary.uop" },
@@ -7503,5 +7512,12 @@ static const std::vector<vfs_embedded_entry> s_entries = {
 
 const std::vector<vfs_embedded_entry> &vfs_manifest_embedded()
 {
-    return s_entries;
+    static const auto entries = [] {
+        std::vector<vfs_embedded_entry> result;
+        result.reserve(s_literals.size());
+        for (const auto &entry : s_literals)
+            result.push_back({ entry.hash, entry.pack, entry.name });
+        return result;
+    }();
+    return entries;
 }

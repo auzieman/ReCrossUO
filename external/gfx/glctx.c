@@ -133,6 +133,11 @@ static void glctx_fill_caps(enum glctx_flavor flavor)
     memset(&s_caps, 0, sizeof(s_caps));
     s_caps.is_es = (flavor == GLCTX_FLAVOR_GLES3);
 
+#if defined(XUO_RENDER_COMPOSITING)
+    // AmigaOS graphics.library compositing: there is no GL context to query
+    const char *version = NULL;
+    const char *extensions = NULL;
+#else
     const char *version = (const char *)glGetString(GL_VERSION);
     const char *extensions = (const char *)glGetString(GL_EXTENSIONS);
     // glGetString(GL_EXTENSIONS) is illegal on core profiles (and ES3): the
@@ -141,6 +146,7 @@ static void glctx_fill_caps(enum glctx_flavor flavor)
     while (glGetError() != GL_NO_ERROR)
     {
     }
+#endif
     if (extensions == NULL)
     {
         // core profiles and every ES3 context use the indexed API; glGetString

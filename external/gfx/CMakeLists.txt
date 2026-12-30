@@ -28,7 +28,10 @@ set(EXTERNALGFX_SRC
     ui.cpp
 )
 
-if (USE_GL2 OR USE_GL1)
+if (XUO_AMIGAOS)
+    # The legacy client has no embedded ImGui launcher or assistant.
+    list(FILTER EXTERNALGFX_SRC EXCLUDE REGEX "^(imgui/|ui[.]cpp$)")
+elseif (USE_GL2 OR USE_GL1)
     list(APPEND EXTERNALGFX_SRC GL/glew.c)
 endif()
 

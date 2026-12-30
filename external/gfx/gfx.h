@@ -49,7 +49,12 @@
     #define GL_SHADER_OUT "out "
 #elif defined(USE_GL1)
     #define USE_GL
-    #define USE_GLEW
+    #if defined(XUO_AMIGAOS)
+        #define GL_GLEXT_PROTOTYPES
+        #include <SDL3/SDL_opengl.h>
+    #else
+        #define USE_GLEW
+    #endif
     #define SOKOL_DUMMY_BACKEND
     #define GL_SHADER_VERSION "120"
     #define GL_SHADER_ATTRIBUTE(x) "attribute "

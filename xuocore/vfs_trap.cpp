@@ -350,7 +350,11 @@ vfs_trap_backend s_backend;
 bool s_handler_installed = false;
 bool s_report_counters = false;
 // escape hatch (--streaming-trap=off): new mappings never protect pages
+#if defined(XUO_AMIGAOS)
+constexpr bool s_traps = false;
+#else
 bool s_traps = true;
+#endif
 
 // the last chained fault, kept for the end-of-run report: written by the
 // fault path before it chains (so a report that follows a crash names the
@@ -1003,7 +1007,7 @@ long NTAPI trap_veh(PEXCEPTION_POINTERS info)
     return EXCEPTION_CONTINUE_SEARCH; // real bug: the default path crashes
 }
 
-#else // POSIX
+#elif !defined(XUO_AMIGAOS)
 
 // POSIX fault routes: Linux delivers protection faults on any mapping as
 // SIGSEGV/SEGV_ACCERR, but macOS raises SIGBUS for permission faults on
@@ -1235,7 +1239,7 @@ void vfs_trap_report_and_reset()
     __atomic_store_n(&s_chain_reported, 0, __ATOMIC_RELAXED);
 }
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(XUO_AMIGAOS)
 static void trap_shutdown_dispatch_forward(void);
 #endif
 
@@ -1254,7 +1258,7 @@ void vfs_trap_shutdown()
     }
 #if defined(_WIN32)
     RemoveVectoredExceptionHandler(reinterpret_cast<PVOID>(trap_veh));
-#else
+#elif !defined(XUO_AMIGAOS)
     // every mapping is forgotten below, but the game may still read through
     // CMappedFile base pointers at teardown: keep a forwarding disposition
     // that reports such a read (once per page) before handing the signal to
@@ -1297,7 +1301,7 @@ void vfs_trap_shutdown()
 namespace
 {
 
-#if !defined(_WIN32)
+#if !defined(_WIN32) && !defined(XUO_AMIGAOS)
 static void trap_shutdown_fault(int sig, siginfo_t *info, void *context);
 static void trap_forward_previous(int sig, siginfo_t *info, void *context);
 
@@ -1425,7 +1429,9 @@ void vfs_trap_set_backend(const vfs_trap_backend &backend)
 
 void vfs_trap_set_traps(bool enabled)
 {
+#if !defined(XUO_AMIGAOS)
     s_traps = enabled;
+#endif
 }
 
 void vfs_trap_stats_get(vfs_trap_stats *out)
@@ -1444,6 +1450,9 @@ void vfs_trap_stats_get(vfs_trap_stats *out)
 
 bool vfs_trap_install()
 {
+#if defined(XUO_AMIGAOS)
+    return false;
+#else
     std::lock_guard<std::mutex> lock(s_mutex);
     if (s_handler_installed)
         return true;
@@ -1482,6 +1491,7 @@ bool vfs_trap_install()
     s_handler_installed = true;
     LOG_INFO("vfs_trap: fault handler installed");
     return true;
+#endif
 }
 
 // diagnostics knobs (environment; no effect on the fault path):
