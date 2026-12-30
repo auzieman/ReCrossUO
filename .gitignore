@@ -14,7 +14,6 @@ screenshots/
 *.user
 .dockcross-cache/
 /dist/*
-!/dist/amigaos4/
 scripts/docker/macos/sdk/
 *.obj
 *.o
@@ -45,6 +44,8 @@ scripts/docker/macos/sdk/
 *.pdb
 *.sf2
 *.sh
+!/dist/amigaos4/
+!/dist/amigaos4/**
 /.vs
 /.vscode
 /Makefile*

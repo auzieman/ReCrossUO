@@ -25,6 +25,14 @@ ReCrossUO ships no Ultima Online game data. Use the data of the shard you
 play on (for UO Forever, `tools/uof-fetch-data.py`) or your own Classic
 client install.
 
+## Branches and releases
+
+| Branch | Tag | Target |
+|---|---|---|
+| `main` | `linux-0.9-beta` | Linux (x86_64 and big-endian PowerPC) |
+| `tabor-linux` | `tabor-beta2.001` | A1222 "Tabor" PowerPC SPE Linux client |
+| `amigaos4` | `aos4-0.9-beta` | Native AmigaOS 4.1 port (CompositeTags renderer, Workbench icons, Installer) |
+
 ## AmigaOS 4
 
 A native AmigaOS 4.1 port (graphics.library compositing, Workbench icons,
