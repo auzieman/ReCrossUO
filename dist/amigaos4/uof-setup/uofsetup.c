@@ -18,10 +18,10 @@
 #include <string.h>
 
 #define BASE "http://portal.uoforever.com/launcher/latest/"
-#define UOF_LOGIN "login.uoforever.com,2593"
+#define UOF_LOGIN "play.uoforever.com,2599"
 #define UOF_CLIENT "7.0.45.0"
 
-static const char version[] __attribute__((used)) = "$VER: UOF-Setup 0.9 (29.12.2026)";
+static const char version[] __attribute__((used)) = "$VER: UOF-Setup 0.9.1 (30.12.2026)";
 
 struct buf
 {

@@ -243,6 +243,14 @@ void tcp_close(tcp_socket socket)
 #else
 #include <sys/socket.h>
 #include <netinet/in.h>
+#if defined(__has_include)
+#if __has_include(<netinet/tcp.h>)
+#include <netinet/tcp.h>
+#endif
+#endif
+#ifndef TCP_NODELAY
+#define TCP_NODELAY 0x01
+#endif
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <unistd.h>
@@ -296,6 +304,13 @@ tcp_socket tcp_open()
     auto h = socket(AF_INET, SOCK_STREAM, IPPROTO_IP);
     if (h == INVALID_SOCKET)
         return nullptr;
+    const int nodelay = 1;
+    setsockopt(
+        h,
+        IPPROTO_TCP,
+        TCP_NODELAY,
+        reinterpret_cast<const char *>(&nodelay),
+        sizeof(nodelay));
     auto *s = new SOCKET;
     *s = h;
     return reinterpret_cast<tcp_socket>(s);

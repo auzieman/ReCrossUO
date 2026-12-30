@@ -1,4 +1,4 @@
-; $VER: Install-ReCrossUO 0.9 (29.12.2026)
+; $VER: Install-ReCrossUO 0.9.1 (30.12.2026)
 ; Installer script for ReCrossUO, the AmigaOS 4 Ultima Online client.
 ; Runs from the unpacked archive drawer (the ReCrossUO drawer is next to it).
 
@@ -278,7 +278,7 @@
   ))
 
 (if (in #shards 0) (P_SHARD #own-name #data #own-server #own-port #own-ver))
-(if (in #shards 1) (P_SHARD "UO Forever" #uof-data "login.uoforever.com" 2593 "7.0.45.0"))
+(if (in #shards 1) (P_SHARD "UO Forever" #uof-data "play.uoforever.com" 2599 "7.0.45.0"))
 (if (in #shards 2) (P_SHARD #other-name #data #other-server #other-port #other-ver))
 
 ; the ReCrossUO icon's own profile: the first shard chosen

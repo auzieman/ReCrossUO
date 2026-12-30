@@ -374,12 +374,24 @@ void CConfigManager::Init()
     SetClientFPS(m_ClientFPS);
 }
 
+#if defined(XUO_AMIGAOS) && !defined(__SPE__)
+extern "C" int xuo_amiga_check_cpu(void); // 2: classic build on the A1222's e500
+#endif
+
 void CConfigManager::DefaultPage1()
 {
-    m_Sound = true;
-    m_Music = true;
-    FootstepsSound = true;
-    CombatMusic = true;
+#if defined(XUO_AMIGAOS) && !defined(__SPE__)
+    // SoLoud's 44.1 kHz mixer is floating-point, so active SFX voices trap on
+    // the A1222's e500 under the classic build. Default audio off on fresh
+    // A1222 profiles (players can still enable Sound in Options or XUO_SOUND).
+    const bool defaultAudio = xuo_amiga_check_cpu() != 2 || getenv("XUO_SOUND") != nullptr;
+#else
+    const bool defaultAudio = true;
+#endif
+    m_Sound = defaultAudio;
+    m_Music = defaultAudio;
+    FootstepsSound = defaultAudio;
+    CombatMusic = defaultAudio;
     m_SoundVolume = 255;
     m_MusicVolume = 255;
     BackgroundSound = false;

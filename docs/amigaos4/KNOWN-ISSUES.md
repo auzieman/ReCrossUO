@@ -32,12 +32,14 @@ A1222 the classic build is installed instead.
 ## Compatibility
 
 - The official EA servers (Broadsword) are not supported.
-- Tested against a UOX3 shard. UO Forever ships data files of its own
-  (`.uof`) and is untested; other free shards are untested.
-- Music is off on the A1222 with the classic build: the MP3 decoder is
-  floating point, and the login music alone took the whole CPU. Set the
-  environment variable `XUO_MUSIC` to turn it on anyway. Machines with an
-  FPU play music as usual.
+- Tested in-world on a UOX3 shard and on UO Forever (`play.uoforever.com,2599`,
+  using UO Forever's own client data downloaded by `Get UO Forever data`);
+  other free shards are untested.
+- Sound effects and music default off on the A1222 with the classic build: the
+  audio mixer and MP3 decoder use floating point, which traps into the kernel
+  FPU emulator on the e500. Sound effects can be turned back on in Options (or
+  `XUO_SOUND` for new profiles), and `XUO_MUSIC` turns music on. Machines with
+  an FPU play sound and music as usual.
 
 ## System
 

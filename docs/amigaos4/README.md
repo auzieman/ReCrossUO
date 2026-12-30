@@ -74,10 +74,11 @@ log goes to `ReCrossUO.log` in the program's drawer.
 ## Playing on a shard
 
 Free shards that accept Classic clients should work, such as RunUO, ServUO and
-UOX3 based ones. The client was developed against a UOX3 shard. The Installer
-offers three choices: a server on your own network, UO Forever, or another
-shard by address. UO Forever's data download works; logging in to it is
-still being checked.
+UOX3 based ones. The Installer offers three choices: a server on your own
+network, UO Forever (`play.uoforever.com,2599`), or another shard by address.
+Both a local UOX3 shard and UO Forever have been tested in-world (let
+**Get UO Forever data** finish so UO Forever's custom tile art and map files
+are used).
 
 The official EA servers (Broadsword) are not supported.
 

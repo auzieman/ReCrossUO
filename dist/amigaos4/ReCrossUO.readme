@@ -2,7 +2,7 @@ Short:        Ultima Online client (beta)
 Author:       auzieman and the CrossUO/OrionUO contributors
 Uploader:     auzieman
 Type:         game/role
-Version:      0.9 beta
+Version:      0.9.1 beta
 Architecture: ppc-amigaos >= 4.1.0
 Requires:     clib4.library 2.5 (included), RadeonHD/RX compositing
 
@@ -29,8 +29,10 @@ example LOGIN=, AUTOLOGIN=1, CHARACTER= or LOG-VERBOSE. The log is written
 to ReCrossUO.log in the program's drawer.
 
 A1222 owners: this beta ships the classic PowerPC build, which runs well on
-the A1222 too. An A1222 (SPE) build is planned. Music is off on the A1222
-for now: the MP3 decoder is floating point (set XUO_MUSIC to try it).
+the A1222 too. An A1222 (SPE) build is planned. Sound effects and music
+default off on the A1222 for now: the audio mixer and MP3 decoder use
+floating point (sound effects can be turned on in Options; set XUO_MUSIC to
+try music).
 
 This is a beta. Known issues are listed in KNOWN-ISSUES.
 
