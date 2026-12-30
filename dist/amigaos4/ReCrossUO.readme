@@ -1,0 +1,40 @@
+Short:        Ultima Online client (beta)
+Author:       auzieman and the CrossUO/OrionUO contributors
+Uploader:     auzieman
+Type:         game/role
+Version:      0.9 beta
+Architecture: ppc-amigaos >= 4.1.0
+Requires:     clib4.library 2.5 (included), RadeonHD/RX compositing
+
+ReCrossUO is an Ultima Online client, ported natively to AmigaOS 4. It is a
+fork of CrossUO, itself derived from OrionUO.
+
+It draws through graphics.library compositing. The game world is drawn on
+the CPU, and only the parts of the screen that changed are uploaded each
+frame. On the A1222 it runs at about 35-60 fps in a 1103x549 view.
+
+You need Ultima Online game data, which is not included: use your shard's
+data or the files of a Classic client install. Play on free shards that
+accept Classic clients (UOX3, ServUO, RunUO, ...). The official EA servers
+are not supported.
+
+Installation: unpack the archive and run Install-ReCrossUO. Tick the shards
+you want to play on (your own server, UO Forever, another shard): each gets
+an icon in the ReCrossUO drawer, and double-clicking it plays that shard.
+For UO Forever, "Get UO Forever data" downloads its game data (about 5 GB)
+straight onto your disk.
+
+Started from an icon, ReCrossUO takes its tooltypes as arguments, for
+example LOGIN=, AUTOLOGIN=1, CHARACTER= or LOG-VERBOSE. The log is written
+to ReCrossUO.log in the program's drawer.
+
+A1222 owners: this beta ships the classic PowerPC build, which runs well on
+the A1222 too. An A1222 (SPE) build is planned. Music is off on the A1222
+for now: the MP3 decoder is floating point (set XUO_MUSIC to try it).
+
+This is a beta. Known issues are listed in KNOWN-ISSUES.
+
+Licence: ReCrossUO is AGPL-3.0-or-later (some older files MIT). Source code:
+https://github.com/auzieman/ReCrossUO (branch amigaos4), build notes in
+docs/amigaos4/BUILDING.md. clib4.library is BSD-3-Clause (Clib4 developers).
+All licence texts are in ReCrossUO/Licenses.

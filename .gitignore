@@ -13,7 +13,8 @@ screenshots/
 .crossuo/
 *.user
 .dockcross-cache/
-dist/
+/dist/*
+!/dist/amigaos4/
 scripts/docker/macos/sdk/
 *.obj
 *.o

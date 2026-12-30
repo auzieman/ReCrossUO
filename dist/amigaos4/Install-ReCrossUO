@@ -1,0 +1,313 @@
+; $VER: Install-ReCrossUO 0.9 (29.12.2026)
+; Installer script for ReCrossUO, the AmigaOS 4 Ultima Online client.
+; Runs from the unpacked archive drawer (the ReCrossUO drawer is next to it).
+
+(set #app "ReCrossUO")
+(set #src "ReCrossUO")
+(set #spe-src "ReCrossUO-SPE/ReCrossUO")
+
+(if (< (/ (getversion) 65536) 50)
+    (abort "ReCrossUO needs AmigaOS 4.1."))
+
+(welcome
+  "Welcome to the ReCrossUO installation.\n\n"
+  "ReCrossUO is an Ultima Online client for AmigaOS 4. It needs "
+  "Ultima Online game data, which is not included: use your shard's data or "
+  "the files of a Classic client install.\n\n"
+  "This is a beta. Please read KNOWN-ISSUES before you play.")
+
+; --- where to install ------------------------------------------------------
+
+(set #parent
+  (askdir
+    (prompt "Where should ReCrossUO be installed?\n"
+            "A drawer called \"ReCrossUO\" will be created there.")
+    (help @askdir-help)
+    (default "Work:")))
+(set #dest (tackon #parent #app))
+(set @default-dest #dest)
+
+(if (exists #dest)
+    (message "\"" #dest "\" already exists.\n\n"
+             "The program and its files will be updated. Your crossuo.cfg is "
+             "kept unless you choose to replace it later."))
+
+(makedir #dest (infos))
+(makedir (tackon #dest "Libs"))
+; the archive's own drawer icon, in place of the default one
+(if (exists "ReCrossUO.info")
+    (copyfiles (source "ReCrossUO.info") (dest #parent)))
+
+; --- which build ---------------------------------------------------------
+; CPUCheck returns 5 on the A1222's e500 processor, 0 on anything else
+
+(set #e500 0)
+(if (exists "CPUCheck")
+    (if (= (run "CPUCheck >NIL:") 5)
+        (set #e500 1)))
+
+(set #build 0)
+(if (and (= #e500 1) (exists #spe-src))
+    (set #build
+      ; 1 = A1222 build, 0 = classic (the list shows the A1222 build first)
+      (- 1 (askchoice
+        (prompt "This Amiga has an e500 processor (A1222).\n\n"
+                "Which build should be installed?")
+        (choices "A1222 build (recommended)"
+                 "Classic build")
+        (default 0)
+        (help "The A1222's e500 processor has no classic FPU: every "
+              "floating point instruction of a classic program is "
+              "emulated by the kernel, many times slower. "
+              "The A1222 build uses the e500's own SPE unit instead.\n\n"
+              "The A1222 build needs the SPE flavour of clib4.library "
+              "(included). Only one clib4.library can be resident at a "
+              "time: if a classic clib4 program is already running, "
+              "ReCrossUO will tell you to quit it first.\n\n"
+              "The classic build runs on the A1222 too, just slower."))))
+    (if (= #e500 1)
+        (message "This Amiga has an e500 processor (A1222), but this "
+                 "archive has no A1222 build. The classic build will be "
+                 "installed; it works, but is slower on the A1222.")))
+
+(if (= #build 1)
+    (copyfiles
+      (prompt "Copying the SPE program")
+      (help @copyfiles-help)
+      (source #spe-src)
+      (dest #dest)
+      (infos))
+    (copyfiles
+      (prompt "Copying the program")
+      (help @copyfiles-help)
+      (source (tackon #src "ReCrossUO"))
+      (dest #dest)
+      (infos)))
+
+(if (= #build 1)
+    (if (exists "ReCrossUO-SPE/Libs/clib4.library")
+        (copyfiles
+          (source "ReCrossUO-SPE/Libs/clib4.library")
+          (dest (tackon #dest "Libs"))))
+    (copyfiles
+      (source (tackon #src "Libs/clib4.library"))
+      (dest (tackon #dest "Libs"))))
+
+(copyfiles
+  (prompt "Copying UOF-Setup")
+  (help @copyfiles-help)
+  (source #src)
+  (dest #dest)
+  (pattern "(UOF-Setup|Get UO Forever data)#?")
+  (infos))
+(protect (tackon #dest "UOF-Setup") "+rwed")
+(protect (tackon #dest "Get UO Forever data") "+rwesd")
+
+(copyfiles
+  (prompt "Copying the documentation")
+  (help @copyfiles-help)
+  (source #src)
+  (dest #dest)
+  (pattern "(README|KNOWN-ISSUES|LICENSE)#?")
+  (infos))
+
+; LhA archives made on other systems can lose the executable bit
+(protect (tackon #dest "ReCrossUO") "+rwed")
+
+; --- shards ---------------------------------------------------------------
+; Each shard gets a small config file in the ReCrossUO drawer, with an icon
+; whose default tool is ReCrossUO: double-clicking it plays that shard. The
+; first one chosen is also written to crossuo.cfg, for the ReCrossUO icon.
+
+(set #shards
+  (askoptions
+    (prompt "Which shards do you want to play on?\n"
+            "Each one gets its own icon in the ReCrossUO drawer.")
+    (choices "A server on your own network (UOX3, ServUO, RunUO, ...)"
+             "UO Forever"
+             "Another shard (enter its address)")
+    (default 1)
+    (help "A server on your own network: a shard you run yourself, on this "
+          "Amiga or another computer. You give its address.\n\n"
+          "UO Forever: its login server and client version are filled in. "
+          "Its game data (about 5 GB) is downloaded afterwards by \"Get UO "
+          "Forever data\" in the ReCrossUO drawer. Support for UO Forever "
+          "is still being checked: if it does not connect, see their "
+          "Discord for the current login server.\n\n"
+          "Another shard: its web site lists the login server, port and "
+          "client version.\n\n"
+          "Each shard's settings are a small text file next to its icon; "
+          "you can edit them later.")))
+(if (= #shards 0) (set #shards 1))
+
+(set #version-help
+  (cat "Servers check the client version and refuse ones they don't "
+       "support: an old-style login screen followed by \"Communication "
+       "failure\" means the version is wrong. 7.0.99.1 suits current Classic "
+       "data and most free shards (UOX3, ServUO, RunUO); use the version "
+       "your shard asks for if it says otherwise."))
+
+; your own server
+(set #own-name "My Server")
+(set #own-server "localhost")
+(set #own-port 2593)
+(set #own-ver "7.0.99.1")
+(if (in #shards 0)
+    (
+      (set #own-name
+        (askstring
+          (prompt "A name for your server (shown in the title bar):")
+          (help "Any name. It also names the server's icon in the "
+                "ReCrossUO drawer.")
+          (default #own-name)))
+      (set #own-server
+        (askstring
+          (prompt "Address of your server (host name or IP address):")
+          (help "\"localhost\" if the server runs on this Amiga, otherwise "
+                "the address of the computer it runs on, for example "
+                "192.168.1.10.")
+          (default #own-server)))
+      (set #own-port
+        (asknumber
+          (prompt "Port of your server:")
+          (help "Most servers use 2593.")
+          (range 1 65535)
+          (default #own-port)))
+      (set #own-ver
+        (askstring
+          (prompt "Client version to report to your server:")
+          (help #version-help)
+          (default #own-ver)))
+    ))
+
+; another shard
+(set #other-name "My Shard")
+(set #other-server "")
+(set #other-port 2593)
+(set #other-ver "7.0.99.1")
+(if (in #shards 2)
+    (
+      (set #other-name
+        (askstring
+          (prompt "The shard's name:")
+          (help "As the shard calls itself. It names the shard's icon in "
+                "the ReCrossUO drawer.")
+          (default #other-name)))
+      (set #other-server
+        (askstring
+          (prompt "Login server of the shard (host name or address):")
+          (help "The shard's web site lists its login server and port.")
+          (default #other-server)))
+      (set #other-port
+        (asknumber
+          (prompt "Login server port:")
+          (help "Most shards use 2593.")
+          (range 1 65535)
+          (default #other-port)))
+      (set #other-ver
+        (askstring
+          (prompt "Client version to report to the shard:")
+          (help #version-help)
+          (default #other-ver)))
+    ))
+
+; --- game data ----------------------------------------------------------
+; your own server and other shards use Classic client data; UO Forever has
+; its own, downloaded by UOF-Setup into ReCrossUO/UOF-Data
+
+(set #uof-data (tackon #dest "UOF-Data"))
+(if (in #shards 1) (makedir #uof-data))
+
+(set #data "")
+(if (or (in #shards 0) (in #shards 2))
+    (
+      (set #have-data 0)
+      ; start the drawer requester somewhere that exists
+      (set #data-default "Work:")
+      (if (exists "Work:UO-Data") (set #data-default "Work:UO-Data"))
+      (if (exists "Work:UO") (set #data-default "Work:UO"))
+      (if (exists (tackon #dest "Data/tiledata.mul"))
+          (set #data-default (tackon #dest "Data")))
+      (while (= #have-data 0)
+        (set #data
+          (askdir
+            (prompt "Where is your Ultima Online game data?\n"
+                    "Choose the drawer that holds tiledata.mul and the .uop files.")
+            (help "ReCrossUO does not include the game data. Copy the data "
+                  "folder of your shard, or of a Classic client install, to "
+                  "this Amiga and choose it here.")
+            (default #data-default)
+            (newpath)))
+        (if (exists (tackon #data "tiledata.mul"))
+            (set #have-data 1)
+            (if (askbool
+                  (prompt "\"" #data "\" has no tiledata.mul, so it doesn't "
+                          "look like UO game data.\n\nUse it anyway?")
+                  (help "You can change the path later: it is the CustomPath "
+                        "line in each shard's file.")
+                  (choices "Use it" "Choose again")
+                  (default 0))
+                (set #have-data 1))))
+    ))
+
+; --- the shard files and their icons --------------------------------------
+
+(set #program (tackon #dest "ReCrossUO"))
+(set #first "")
+
+(procedure P_SHARD #s-name #s-data #s-server #s-port #s-ver
+  (
+    (set #s-file (tackon #dest #s-name))
+    (set #s-text
+      (cat "CustomPath=" #s-data "\n"
+           "LoginServer=" #s-server "," #s-port "\n"
+           "ClientVersion=" #s-ver "\n"
+           "ShardName=" #s-name "\n"
+           "AskUrlHandler=no\n"))
+    (textfile
+      (prompt "Writing the settings for " #s-name)
+      (help @textfile-help)
+      (dest #s-file)
+      (append #s-text))
+    (if (exists "Shard.info")
+        (
+          (copyfiles (source "Shard.info") (dest #dest) (newname (cat #s-name ".info")))
+          (tooltype (dest #s-file) (setdefaulttool #program))
+        ))
+    (if (= #first "") (set #first #s-text))
+  ))
+
+(if (in #shards 0) (P_SHARD #own-name #data #own-server #own-port #own-ver))
+(if (in #shards 1) (P_SHARD "UO Forever" #uof-data "login.uoforever.com" 2593 "7.0.45.0"))
+(if (in #shards 2) (P_SHARD #other-name #data #other-server #other-port #other-ver))
+
+; the ReCrossUO icon's own profile: the first shard chosen
+(set #cfg (tackon #dest "crossuo.cfg"))
+(set #writecfg 1)
+(if (exists #cfg)
+    (set #writecfg
+      (askbool
+        (prompt "There is already a crossuo.cfg (the ReCrossUO icon's "
+                "settings). Replace it with the first shard you chose?")
+        (help "Keep it if you already play with this installation. The "
+              "shard icons are written either way.")
+        (choices "Replace" "Keep")
+        (default 0))))
+(if (= #writecfg 1)
+    (textfile
+      (prompt "Writing crossuo.cfg")
+      (help @textfile-help)
+      (dest #cfg)
+      (append #first)))
+
+(if (in #shards 1)
+    (message "UO Forever's game data (about 5 GB) is not downloaded yet.\n\n"
+             "Open the ReCrossUO drawer and double-click \"Get UO Forever "
+             "data\". It downloads into ReCrossUO/UOF-Data and can be run "
+             "again to resume or to update."))
+
+(exit
+  "ReCrossUO is installed in \"" #dest "\".\n\n"
+  "Double-click a shard's icon in that drawer to play it, or ReCrossUO "
+  "itself for the first one. Settings saved by the client go to "
+  "ENVARC:crossuo/.")

@@ -25,6 +25,14 @@ ReCrossUO ships no Ultima Online game data. Use the data of the shard you
 play on (for UO Forever, `tools/uof-fetch-data.py`) or your own Classic
 client install.
 
+## AmigaOS 4
+
+A native AmigaOS 4.1 port (graphics.library compositing, Workbench icons,
+Installer script, `ENVARC:` preferences) lives on the `amigaos4` branch. See
+[docs/amigaos4/README.md](docs/amigaos4/README.md) to install and play it,
+[docs/amigaos4/BUILDING.md](docs/amigaos4/BUILDING.md) to build it, and
+[docs/amigaos4/KNOWN-ISSUES.md](docs/amigaos4/KNOWN-ISSUES.md).
+
 ## Credits and license
 
 CrossUO is by Danny Angelo Carminati Grein and contributors, itself derived

@@ -1,0 +1,7 @@
+; Downloads UO Forever's game data (about 5 GB) next to ReCrossUO and sets
+; ReCrossUO up for UO Forever. Started from its icon (IconX). Run it again
+; to resume or update; Ctrl-C stops it.
+FailAt 21
+UOF-Setup
+Echo ""
+Echo "Close this window when you are done."
