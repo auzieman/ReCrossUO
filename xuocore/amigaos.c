@@ -6,7 +6,7 @@
 
 // The shell reads this before the C runtime runs the global constructors.
 __attribute__((used, section(".text"))) static const char amiga_stack_size[] = "$STACK:2097152";
-__attribute__((used)) static const char amiga_version[] = "$VER: ReCrossUO 0.9.1 (30.12.2026)";
+__attribute__((used)) static const char amiga_version[] = "$VER: ReCrossUO 0.9.2 (31.12.2026)";
 
 void xuo_amiga_disable_volume_requesters(void)
 {

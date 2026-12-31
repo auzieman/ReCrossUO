@@ -82,6 +82,15 @@ are used).
 
 The official EA servers (Broadsword) are not supported.
 
+## Grid containers
+
+Containers can also open as a grid, as in the Enhanced Client: items sit in
+cells at their normal size, with a search field, a sort button (type, name,
+hue, amount) and a resize handle. Click the small square at the top left of a
+container to switch between the classic and the grid view; the choice is
+saved (`GridContainers` in the shard's config). Game boards (chess,
+backgammon) always open classic.
+
 ## Where things are
 
 | Path | What |

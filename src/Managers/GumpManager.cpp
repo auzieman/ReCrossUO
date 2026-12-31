@@ -1356,6 +1356,7 @@ bool CGumpManager::OnKeyDown(const KeyEvent &ev, bool blocked)
                 case GT_BOOK:
                 case GT_CHAT:
                 case GT_CHAT_WINDOW:
+                case GT_CONTAINER: // grid view search field
                 {
                     gump->OnKeyDown(ev);
                     result = true;

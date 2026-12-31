@@ -19,6 +19,26 @@ private:
     CGUIGumppic *m_CorpseEyes{ nullptr };
     CGUIDataBox *m_DataBox{ nullptr };
 
+    // Grid view (page 3): EC/ClassicUO-style cells with search and sort
+    bool m_Grid{ false };
+    int m_GridWidth{ 262 };
+    int m_GridHeight{ 236 };
+    int m_StartResizeWidth{ 0 };
+    int m_StartResizeHeight{ 0 };
+    CGUIResizepic *m_GridBackground{ nullptr };
+    CGUIResizepic *m_GridSearchBackground{ nullptr };
+    CGUITextEntry *m_GridSearch{ nullptr };
+    CGUIText *m_GridSortText{ nullptr };
+    CGUIHitBox *m_GridSortBox{ nullptr };
+    CGUIText *m_GridCountText{ nullptr };
+    CGUIHTMLGump *m_GridArea{ nullptr };
+    CGUIDataBox *m_GridBox{ nullptr };
+    CGUIResizeButton *m_GridResizer{ nullptr };
+
+    void LayoutGrid();
+    void UpdateGridContent(class CGameItem *container);
+    void SetGrid(bool grid);
+
 protected:
     virtual void CalculateGumpState() override;
 
@@ -28,6 +48,11 @@ public:
 
     static const uint32_t ID_GC_LOCK_MOVING;
     static const uint32_t ID_GC_MINIMIZE;
+    static const uint32_t ID_GC_GRID_TOGGLE;
+    static const uint32_t ID_GC_GRID_SORT;
+    static const uint32_t ID_GC_GRID_SEARCH;
+    static const uint32_t ID_GC_GRID_AREA;
+    static const uint32_t ID_GC_GRID_RESIZE;
 
     CGUIGumppic *m_BodyGump{ nullptr };
 
@@ -43,6 +68,12 @@ public:
     virtual CRenderObject *Select() override;
 
     GUMP_BUTTON_EVENT_H override;
+    GUMP_RESIZE_START_EVENT_H override;
+    GUMP_RESIZE_EVENT_H override;
+    GUMP_RESIZE_END_EVENT_H override;
+
+    virtual void OnTextInput(const TextEvent &ev) override;
+    virtual void OnKeyDown(const KeyEvent &ev) override;
 
     virtual void OnLeftMouseButtonUp() override;
     virtual bool OnLeftMouseButtonDoubleClick() override;

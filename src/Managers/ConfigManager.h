@@ -131,6 +131,8 @@ public:
     bool StatReport = false;
     bool LargeGumps = false;
     bool ResourceTrackerAbbreviatedAmount = false;
+    bool GridContainers = false;
+    uint8_t GridContainerSort = 0;
     uint8_t CircleTransRadius = 0;
     uint8_t SkillReport = 0;
     uint16_t SpeechFont = 0;

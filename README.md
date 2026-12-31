@@ -31,7 +31,7 @@ client install.
 |---|---|---|
 | `main` | `linux-0.9-beta` | Linux (x86_64 and big-endian PowerPC) |
 | `tabor-linux` | `tabor-beta2.001` | A1222 "Tabor" PowerPC SPE Linux client |
-| `amigaos4` | `aos4-0.9.1-beta` | Native AmigaOS 4.1 port (CompositeTags renderer, Workbench icons, Installer) |
+| `amigaos4` | `aos4-0.9.2-beta` | Native AmigaOS 4.1 port (CompositeTags renderer, Workbench icons, Installer) |
 
 ## AmigaOS 4
 

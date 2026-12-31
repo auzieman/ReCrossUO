@@ -169,6 +169,8 @@ enum
     CMKC_DRAW_STATUS_FOR_HUMANOIDS,
     CMKC_LARGEGUMPS,
     CMKC_RESOURCE_TRACKER_ABBREVIATED,
+    CMKC_GRID_CONTAINERS,
+    CMKC_GRID_CONTAINER_SORT,
 
     CMKC_COUNT
 };
@@ -310,6 +312,8 @@ static const ConfigEntry s_Keys[] = {
     { CMKC_DRAW_STATUS_FOR_HUMANOIDS, "drawstatusforhumanoids" },
     { CMKC_LARGEGUMPS, "largegumps" },
     { CMKC_RESOURCE_TRACKER_ABBREVIATED, "resourcetrackerabbreviatedamount" },
+    { CMKC_GRID_CONTAINERS, "gridcontainers" },
+    { CMKC_GRID_CONTAINER_SORT, "gridcontainersort" },
     { CMKC_COUNT, nullptr },
 };
 
@@ -530,6 +534,8 @@ void CConfigManager::DefaultPage9()
     SpeechFont = 0;
     LargeGumps = false;
     ResourceTrackerAbbreviatedAmount = false;
+    GridContainers = false;
+    GridContainerSort = 0;
 }
 
 void CConfigManager::UpdateFeatures()
@@ -1413,6 +1419,12 @@ bool CConfigManager::Load(const fs_path &path)
                 case CMKC_RESOURCE_TRACKER_ABBREVIATED:
                     ResourceTrackerAbbreviatedAmount = str_to_bool(strings[1]);
                     break;
+                case CMKC_GRID_CONTAINERS:
+                    GridContainers = str_to_bool(strings[1]);
+                    break;
+                case CMKC_GRID_CONTAINER_SORT:
+                    GridContainerSort = (uint8_t)str_to_int(strings[1]);
+                    break;
                 //No page
                 case CMKC_GAME_WINDOW_X:
                     GameWindowX = str_to_int(strings[1]);
@@ -1710,6 +1722,8 @@ void CConfigManager::SaveSection(TextFileWriter &writer)
         writer.WriteInt("SpeechFont", SpeechFont);
         writer.WriteBool("LargeGumps", LargeGumps);
         writer.WriteBool("ResourceTrackerAbbreviatedAmount", ResourceTrackerAbbreviatedAmount);
+        writer.WriteBool("GridContainers", GridContainers);
+        writer.WriteInt("GridContainerSort", GridContainerSort);
 
         //No page
         writer.WriteInt("GameWindowX", GameWindowX);

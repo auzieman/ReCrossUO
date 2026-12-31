@@ -22,10 +22,69 @@
 #include "../Utility/PerfMarker.h"
 #include "../Renderer/RenderAPI.h"
 #include "../Renderer/RenderShader.h" // g_ColorizerShader and friends
+#include "../TextEngine/EntryText.h"
+#include <xuocore/uodata.h>
+#include <common/str.h>
+#include <algorithm>
 #include <cstdint>
+#include <cstring>
+#include <vector>
 
 const uint32_t CGumpContainer::ID_GC_LOCK_MOVING = 0xFFFFFFFE;
 const uint32_t CGumpContainer::ID_GC_MINIMIZE = 0xFFFFFFFF;
+const uint32_t CGumpContainer::ID_GC_GRID_TOGGLE = 0xFFFFFFFD;
+const uint32_t CGumpContainer::ID_GC_GRID_SORT = 0xFFFFFFFC;
+const uint32_t CGumpContainer::ID_GC_GRID_SEARCH = 0xFFFFFFFB;
+const uint32_t CGumpContainer::ID_GC_GRID_AREA = 0xFFFFFFFA;
+const uint32_t CGumpContainer::ID_GC_GRID_RESIZE = 0xFFFFFFF9;
+
+namespace
+{
+// Grid cells hold the art at 1:1, centred: scaled quads take the slow
+// float path in the CompositeTags renderer (FPU traps on the A1222).
+const int GRID_CELL = 44;
+const int GRID_GAP = 2;
+const int GRID_PITCH = GRID_CELL + GRID_GAP;
+const int GRID_TOP = 34;
+const int GRID_BOTTOM = 22;
+const int GRID_MIN_WIDTH = 160;
+const int GRID_MIN_HEIGHT = 130;
+
+enum GRID_SORT
+{
+    GS_TYPE = 0,
+    GS_NAME,
+    GS_HUE,
+    GS_AMOUNT,
+    GS_COUNT
+};
+
+const char *const s_GridSortNames[GS_COUNT] = { "Sort: type", "Sort: name", "Sort: hue",
+                                                "Sort: amount" };
+
+astr_t GridItemName(CGameItem *obj)
+{
+    astr_t name = obj->GetName();
+    if (name.empty() && obj->Graphic < g_Data.m_Static.size())
+    {
+        const char *tileName = g_Data.m_Static[obj->Graphic].Name;
+        name.assign(tileName, strnlen(tileName, sizeof(g_Data.m_Static[obj->Graphic].Name)));
+    }
+    return name;
+}
+
+// the gump's own controls use serials at the top of the range
+bool IsGumpControl(uint32_t serial)
+{
+    return serial >= CGumpContainer::ID_GC_GRID_RESIZE;
+}
+
+bool GridCanUse(uint16_t id)
+{
+    // game boards place pieces by position; the grid would scramble them
+    return id != 0x091A && id != 0x092E;
+}
+} // namespace
 
 CGumpContainer::CGumpContainer(uint32_t serial, uint32_t id, short x, short y)
     : CGump(GT_CONTAINER, serial, x, y)
@@ -41,6 +100,10 @@ CGumpContainer::CGumpContainer(uint32_t serial, uint32_t id, short x, short y)
     Add(new CGUIPage(2));
 
     m_BodyGump = (CGUIGumppic *)Add(new CGUIGumppic((uint16_t)ID, 0, 0));
+    if (GridCanUse((uint16_t)ID))
+    {
+        Add(new CGUIButton(ID_GC_GRID_TOGGLE, 0x00D2, 0x00D3, 0x00D3, -4, -4));
+    }
 
     if (ID == 0x0009)
     {
@@ -64,6 +127,37 @@ CGumpContainer::CGumpContainer(uint32_t serial, uint32_t id, short x, short y)
     m_DataBox = (CGUIDataBox *)Add(new CGUIDataBox());
 
     Add(new CGUIShader(&g_ColorizerShader, false));
+
+    Add(new CGUIPage(3));
+    m_GridBackground =
+        (CGUIResizepic *)Add(new CGUIResizepic(0, 0x0A28, 0, 0, m_GridWidth, m_GridHeight));
+    Add(new CGUIButton(ID_GC_GRID_TOGGLE, 0x00D2, 0x00D3, 0x00D3, 10, 10));
+    m_GridSearchBackground =
+        (CGUIResizepic *)Add(new CGUIResizepic(0, 0x0BB8, 30, 8, m_GridWidth - 120, 22));
+    m_GridSearch = (CGUITextEntry *)Add(
+        new CGUITextEntry(ID_GC_GRID_SEARCH, 0x0386, 0x0386, 0x0386, 34, 10, 0, false, 1));
+    m_GridSearch->CheckOnSerial = true;
+    m_GridSearch->m_Entry.MaxLength = 24;
+    m_GridSortText = (CGUIText *)Add(new CGUIText(0x0481, m_GridWidth - 84, 11));
+    m_GridSortBox =
+        (CGUIHitBox *)Add(new CGUIHitBox(ID_GC_GRID_SORT, m_GridWidth - 86, 8, 78, 22, true));
+    m_GridCountText = (CGUIText *)Add(new CGUIText(0x0481, 12, m_GridHeight - 20));
+    Add(new CGUIShader(&g_ColorizerShader, true));
+    m_GridArea = (CGUIHTMLGump *)Add(new CGUIHTMLGump(
+        ID_GC_GRID_AREA,
+        0,
+        8,
+        GRID_TOP,
+        m_GridWidth - 16,
+        m_GridHeight - GRID_TOP - GRID_BOTTOM,
+        false,
+        true));
+    m_GridBox = (CGUIDataBox *)m_GridArea->Add(new CGUIDataBox());
+    Add(new CGUIShader(&g_ColorizerShader, false));
+    m_GridResizer = (CGUIResizeButton *)Add(new CGUIResizeButton(
+        ID_GC_GRID_RESIZE, 0x082E, 0x082F, 0x082F, m_GridWidth - 16, m_GridHeight - 14));
+
+    m_Grid = g_ConfigManager.GridContainers && GridCanUse((uint16_t)ID);
 }
 
 CGumpContainer::~CGumpContainer()
@@ -94,6 +188,158 @@ void CGumpContainer::UpdateItemCoordinates(CGameObject *item)
             item->SetY(cont.MinY + cont.MaxY);
         }
     }
+}
+
+void CGumpContainer::SetGrid(bool grid)
+{
+    grid = grid && GridCanUse((uint16_t)ID);
+    if (m_Grid == grid)
+    {
+        return;
+    }
+    m_Grid = grid;
+    // the last choice becomes the default for containers opened later
+    g_ConfigManager.GridContainers = grid;
+    if (!grid && g_EntryPointer == &m_GridSearch->m_Entry)
+    {
+        g_EntryPointer = nullptr;
+    }
+    Minimized = false;
+    WantUpdateContent = true;
+    WantRedraw = true;
+}
+
+void CGumpContainer::LayoutGrid()
+{
+    m_GridBackground->Width = m_GridWidth;
+    m_GridBackground->Height = m_GridHeight;
+    m_GridSearchBackground->Width = m_GridWidth - 120;
+    m_GridSortText->SetX(m_GridWidth - 84);
+    m_GridSortBox->SetX(m_GridWidth - 86);
+    m_GridCountText->SetY(m_GridHeight - 20);
+    m_GridResizer->SetX(m_GridWidth - 16);
+    m_GridResizer->SetY(m_GridHeight - 14);
+
+    // the HTML gump has no width update: rebuild its scroller at the new size
+    m_GridArea->Width = m_GridWidth - 16;
+    m_GridArea->Height = m_GridHeight - GRID_TOP - GRID_BOTTOM;
+    m_GridArea->Initalize();
+    m_GridBox = (CGUIDataBox *)m_GridArea->Add(new CGUIDataBox());
+    WantUpdateContent = true;
+}
+
+void CGumpContainer::UpdateGridContent(CGameItem *container)
+{
+    struct GridEntry
+    {
+        CGameItem *Item;
+        astr_t Name; // lower case
+    };
+
+    const astr_t filter = str_lower(m_GridSearch->m_Entry.GetTextA());
+    std::vector<GridEntry> entries;
+    int total = 0;
+    for (CGameItem *obj = (CGameItem *)container->m_Items; obj != nullptr;
+         obj = (CGameItem *)obj->m_Next)
+    {
+        if (obj->Count == 0 ||
+            !(obj->Layer == OL_NONE || (container->IsCorpse() && LAYER_UNSAFE[obj->Layer])))
+        {
+            continue;
+        }
+        total++;
+        GridEntry entry{ obj, str_lower(GridItemName(obj)) };
+        if (!filter.empty() && entry.Name.find(filter) == astr_t::npos)
+        {
+            continue;
+        }
+        entries.push_back(std::move(entry));
+    }
+
+    const uint8_t sort = g_ConfigManager.GridContainerSort % GS_COUNT;
+    std::stable_sort(
+        entries.begin(), entries.end(), [sort](const GridEntry &a, const GridEntry &b) {
+            switch (sort)
+            {
+                case GS_NAME:
+                {
+                    if (a.Name != b.Name)
+                    {
+                        return a.Name < b.Name;
+                    }
+                    break;
+                }
+                case GS_HUE:
+                    if (a.Item->Color != b.Item->Color)
+                    {
+                        return a.Item->Color < b.Item->Color;
+                    }
+                    break;
+                case GS_AMOUNT:
+                    if (a.Item->Count != b.Item->Count)
+                    {
+                        return a.Item->Count > b.Item->Count;
+                    }
+                    break;
+                default:
+                    break;
+            }
+            if (a.Item->Graphic != b.Item->Graphic)
+            {
+                return a.Item->Graphic < b.Item->Graphic;
+            }
+            if (a.Item->Color != b.Item->Color)
+            {
+                return a.Item->Color < b.Item->Color;
+            }
+            return a.Item->Serial < b.Item->Serial;
+        });
+
+    m_GridSortText->CreateTextureA(1, s_GridSortNames[sort]);
+    astr_t countLine = str_from((int)entries.size());
+    if ((int)entries.size() != total)
+    {
+        countLine += " of " + str_from(total);
+    }
+    countLine += total == 1 ? " item" : " items";
+    m_GridCountText->CreateTextureA(1, countLine);
+
+    m_GridBox->Clear();
+    const int columns = std::max(1, (m_GridArea->Width - 16 + GRID_GAP) / GRID_PITCH);
+    int index = 0;
+    for (const auto &entry : entries)
+    {
+        CGameItem *obj = entry.Item;
+        const int cellX = (index % columns) * GRID_PITCH;
+        const int cellY = (index / columns) * GRID_PITCH;
+        index++;
+
+        m_GridBox->Add(
+            new CGUIColoredPolygone(0, 0, cellX, cellY, GRID_CELL, GRID_CELL, 0x60000000));
+
+        bool doubleDraw = false;
+        const uint16_t graphic = obj->GetDrawGraphic(doubleDraw);
+        int artX = cellX;
+        int artY = cellY;
+        auto *spr = g_Game.ExecuteStaticArt(graphic);
+        if (spr != nullptr)
+        {
+            const int w = spr->Width + (doubleDraw ? 5 : 0);
+            const int h = spr->Height + (doubleDraw ? 5 : 0);
+            artX += w < GRID_CELL ? (GRID_CELL - w) / 2 : 0;
+            artY += h < GRID_CELL ? (GRID_CELL - h) / 2 : 0;
+        }
+        auto *item = (CGUITilepicHightlighted *)m_GridBox->Add(new CGUITilepicHightlighted(
+            obj->Serial, graphic, obj->Color & 0x3FFF, 0x0035, artX, artY, doubleDraw));
+        item->PartialHue = IsPartialHue(g_Game.GetStaticFlags(graphic));
+
+        if (obj->Count > 1)
+        {
+            auto *count = (CGUIText *)m_GridBox->Add(new CGUIText(0x0481, cellX + 2, cellY + 30));
+            count->CreateTextureA(1, str_from((int)obj->Count));
+        }
+    }
+    m_GridArea->CalculateDataSize();
 }
 
 void CGumpContainer::CalculateGumpState()
@@ -148,7 +394,7 @@ void CGumpContainer::PrepareContent()
     if (!g_Player->IsDead() &&
         GetTopObjDistance(g_Player, g_World->FindWorldObject(Serial)) <= DRAG_ITEMS_DISTANCE &&
         g_PressedObject.LeftGump == this && !g_ObjectInHand.Enabled &&
-        g_PressedObject.LeftSerial != ID_GC_MINIMIZE &&
+        !IsGumpControl(g_PressedObject.LeftSerial) &&
         g_MouseManager.LastLeftButtonClickTimer < g_Ticks)
     {
         CPoint2Di offset = g_MouseManager.LeftDroppedOffset();
@@ -195,7 +441,7 @@ void CGumpContainer::PrepareContent()
         }
     }
 
-    if (Minimized)
+    if (Minimized && !m_Grid)
     {
         if (Page != 1)
         {
@@ -205,9 +451,10 @@ void CGumpContainer::PrepareContent()
     }
     else
     {
-        if (Page != 2)
+        const int page = m_Grid ? 3 : 2;
+        if (Page != page)
         {
-            Page = 2;
+            Page = page;
             WantUpdateContent = true;
         }
 
@@ -263,6 +510,11 @@ void CGumpContainer::UpdateContent()
     m_DataBox->Clear();
 
     IsGameBoard = (ID == 0x091A || ID == 0x092E);
+    if (m_Grid)
+    {
+        UpdateGridContent(container);
+        return;
+    }
 
     for (CGameItem *obj = (CGameItem *)container->m_Items; obj != nullptr; obj = (CGameItem *)obj->m_Next)
     {
@@ -353,6 +605,91 @@ void CGumpContainer::GUMP_BUTTON_EVENT_C
         LockMoving = !LockMoving;
         g_MouseManager.CancelDoubleClick = true;
     }
+    else if (serial == ID_GC_GRID_TOGGLE)
+    {
+        SetGrid(!m_Grid);
+        g_MouseManager.CancelDoubleClick = true;
+    }
+    else if (serial == ID_GC_GRID_SORT)
+    {
+        g_ConfigManager.GridContainerSort = (g_ConfigManager.GridContainerSort + 1) % GS_COUNT;
+        WantUpdateContent = true;
+        g_MouseManager.CancelDoubleClick = true;
+    }
+}
+
+void CGumpContainer::GUMP_RESIZE_START_EVENT_C
+{
+    m_StartResizeWidth = m_GridWidth;
+    m_StartResizeHeight = m_GridHeight;
+}
+
+void CGumpContainer::GUMP_RESIZE_EVENT_C
+{
+    if (m_StartResizeWidth == 0)
+    {
+        return;
+    }
+    const CPoint2Di offset = g_MouseManager.LeftDroppedOffset();
+    const int width = std::max(GRID_MIN_WIDTH, m_StartResizeWidth + offset.X);
+    const int height = std::max(GRID_MIN_HEIGHT, m_StartResizeHeight + offset.Y);
+    if (width != m_GridWidth || height != m_GridHeight)
+    {
+        m_GridWidth = width;
+        m_GridHeight = height;
+        LayoutGrid();
+        RecalculateSize();
+        WantRedraw = true;
+    }
+}
+
+void CGumpContainer::GUMP_RESIZE_END_EVENT_C
+{
+    m_StartResizeWidth = 0;
+    m_StartResizeHeight = 0;
+}
+
+void CGumpContainer::OnTextInput(const TextEvent &ev)
+{
+    if (g_EntryPointer != &m_GridSearch->m_Entry)
+    {
+        return;
+    }
+    if ((int)g_EntryPointer->Length() < g_EntryPointer->MaxLength)
+    {
+        g_EntryPointer->Insert(EvChar(ev));
+        WantUpdateContent = true;
+        WantRedraw = true;
+    }
+}
+
+void CGumpContainer::OnKeyDown(const KeyEvent &ev)
+{
+    if (g_EntryPointer != &m_GridSearch->m_Entry)
+    {
+        return;
+    }
+    const auto key = EvKey(ev);
+    switch (key)
+    {
+        case KEY_ESCAPE:
+            g_EntryPointer->Clear();
+            WantUpdateContent = true;
+            WantRedraw = true;
+            break;
+        case KEY_HOME:
+        case KEY_END:
+        case KEY_LEFT:
+        case KEY_RIGHT:
+        case KEY_BACK:
+        case KEY_DELETE:
+            g_EntryPointer->OnKey(this, key);
+            WantUpdateContent = true;
+            WantRedraw = true;
+            break;
+        default:
+            break;
+    }
 }
 
 void CGumpContainer::OnLeftMouseButtonUp()
@@ -362,7 +699,7 @@ void CGumpContainer::OnLeftMouseButtonUp()
     uint32_t dropContainer = Serial;
     uint32_t selectedSerial = g_SelectedObject.Serial;
     if (g_Target.IsTargeting() && !g_ObjectInHand.Enabled && (selectedSerial != 0u) &&
-        selectedSerial != ID_GC_MINIMIZE && selectedSerial != ID_GC_LOCK_MOVING)
+        !IsGumpControl(selectedSerial) && selectedSerial != ID_GC_LOCK_MOVING)
     {
         g_Target.SendTargetObject(selectedSerial);
         g_MouseManager.CancelDoubleClick = true;
@@ -372,7 +709,7 @@ void CGumpContainer::OnLeftMouseButtonUp()
     bool canDrop =
         (GetTopObjDistance(g_Player, g_World->FindWorldObject(dropContainer)) <=
          DRAG_ITEMS_DISTANCE);
-    if (canDrop && (selectedSerial != 0u) && selectedSerial != ID_GC_MINIMIZE &&
+    if (canDrop && (selectedSerial != 0u) && !IsGumpControl(selectedSerial) &&
         selectedSerial != ID_GC_LOCK_MOVING)
     {
         canDrop = false;
@@ -422,6 +759,13 @@ void CGumpContainer::OnLeftMouseButtonUp()
     if (canDrop && g_ObjectInHand.Enabled)
     {
         const auto &c = g_Container[Graphic];
+        if (m_Grid)
+        {
+            // grid cells are not container coordinates: scatter the drop
+            // inside the classic gump area so the server accepts it
+            x = c.MinX + (int)(g_Ticks % 40) + 40;
+            y = c.MinY + (int)((g_Ticks / 40) % 30) + 30;
+        }
         bool doubleDraw = false;
         uint16_t graphic = g_ObjectInHand.GetDrawGraphic(doubleDraw);
         auto *spr = g_Game.ExecuteStaticArt(graphic);
@@ -495,7 +839,8 @@ bool CGumpContainer::OnLeftMouseButtonDoubleClick()
         WantUpdateContent = true;
         result = true;
     }
-    else if ((g_PressedObject.LeftSerial != 0u) && g_PressedObject.LeftSerial != ID_GC_MINIMIZE)
+    else if ((g_PressedObject.LeftSerial != 0u) && !IsGumpControl(g_PressedObject.LeftSerial) &&
+             g_PressedObject.LeftSerial != ID_GC_LOCK_MOVING)
     {
         g_Game.DoubleClick(g_PressedObject.LeftSerial);
         FrameCreated = false;
