@@ -91,6 +91,8 @@ container to switch between the classic and the grid view; the choice is
 saved (`GridContainers` in the shard's config). Game boards (chess,
 backgammon) always open classic.
 
+![A grid backpack on the A1222](screenshots/grid-a1222.png)
+
 ## Where things are
 
 | Path | What |
